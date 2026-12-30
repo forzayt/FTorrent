@@ -51,7 +51,7 @@ const WORKFLOW_STEPS = [
   {
     step: '04',
     title: 'Seed Together',
-    desc: 'Exchange pieces peer-to-peer over WebSocket trackers. Fetch missing chunks on low-seed swarms to help keep files alive.',
+    desc: 'Exchange pieces peer-to-peer over WebSocket trackers. Fetch missing chunks on low-seed swarms only after granting a save/seed folder — memory-only contribution is disabled.',
     bg: 'bg-[#f6b3cf]',
     tilt: 'rotate-[0.7deg]',
   },
@@ -405,6 +405,7 @@ export default function LandingPage() {
           <ul className="space-y-2 font-mono text-xs leading-relaxed text-[var(--ink-soft)]">
             <li>• Browsers speak WebRTC only — UDP/TCP-only BitTorrent clients cannot connect directly.</li>
             <li>• Seeding stops when the browser tab closes until reopened and permission is re-granted.</li>
+            <li>• Contributing seeds requires a chosen and granted local save/seed folder; memory-only contribution is disabled and prompts for folder access.</li>
             <li>• Completed downloads auto-save to your granted save folder under an <code>&lt;infohash&gt;/</code> subfolder; large files still pass through browser memory and can hit memory caps.</li>
           </ul>
         </div>

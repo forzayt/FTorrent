@@ -5,7 +5,6 @@ import Link from 'next/link';
 import {
   Activity,
   ArrowDownToLine,
-  ArrowLeft,
   ArrowUpToLine,
   Bell,
   CheckCircle2,
@@ -36,6 +35,7 @@ import {
   X,
 } from 'lucide-react';
 import { useApp } from '@/components/AppContext';
+import { SaveLocationModal } from '@/components/SaveLocationModal';
 import TransfersPage from '@/app/transfers/page';
 import {
   CATEGORY_LABELS,
@@ -2085,124 +2085,11 @@ export default function ConsolePage() {
         </div>
       )}
 
-      {/* Save location permission modal — blurred backdrop, required until a folder is granted */}
-      {needsSaveLocation && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-[#171717]/55 p-4 backdrop-blur-md"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="save-location-modal-title"
-        >
-          <div className="ref-tape my-auto w-full max-w-lg border-[1.5px] border-[var(--ink)] bg-[#fff2b2] p-5 shadow-[6px_6px_0px_#171717] sm:p-6">
-            <div className="flex items-start justify-between gap-3">
-              <div className="flex items-center gap-2.5">
-                <span className="flex h-10 w-10 shrink-0 items-center justify-center border-[1.5px] border-[var(--ink)] bg-[#f6cc36] shadow-[2px_2px_0px_#171717]">
-                  <FolderOpen className="h-5 w-5" />
-                </span>
-                <div>
-                  <div className="font-mono text-[9px] font-bold uppercase tracking-widest text-[var(--ink-muted)]">
-                    Local storage permission
-                  </div>
-                  <h2
-                    id="save-location-modal-title"
-                    className="font-display text-2xl font-bold leading-tight"
-                  >
-                    Choose your FTorrent folder
-                  </h2>
-                </div>
-              </div>
-              <span className="border border-[var(--ink)] bg-white px-1.5 py-0.5 font-mono text-[9px] font-bold uppercase">
-                Required
-              </span>
-            </div>
-
-            {saveLocation ? (
-              <p className="mt-4 font-mono text-[11px] leading-relaxed text-[var(--ink-soft)]">
-                Your browser needs permission again to use{' '}
-                <strong className="text-[var(--ink)]">{saveLocation.name}</strong> for saving
-                torrents and reading/writing pieces while seeding, leeching, or contributing.
-              </p>
-            ) : (
-              <p className="mt-4 font-mono text-[11px] leading-relaxed text-[var(--ink-soft)]">
-                Pick a safe local folder on your device. This will be your local folder for{' '}
-                <strong className="text-[var(--ink)]">saving torrent files</strong> and for
-                reading/writing pieces if you plan to{' '}
-                <strong className="text-[var(--ink)]">seed, leech (download), or contribute seeds</strong>.
-              </p>
-            )}
-
-            <ul className="mt-3 space-y-1.5 border-[1.5px] border-[var(--ink)] bg-white p-3 font-mono text-[10px] leading-relaxed text-[var(--ink-soft)]">
-              <li>
-                • Files stay on your device — no bytes are uploaded to an FTorrent server.
-              </li>
-              <li>
-                • FTorrent stores only a lightweight folder handle reference in IndexedDB, never
-                copied file bytes.
-              </li>
-              <li>
-                • Completed downloads are auto-saved inside an{' '}
-                <code className="font-bold text-[var(--ink)]">&lt;infohash&gt;/</code> subfolder
-                while folder access is granted.
-              </li>
-              <li>
-                • Default folder suggestion:{' '}
-                <code className="font-bold text-[var(--ink)]">{DEFAULT_SAVE_LOCATION_NAME}</code> —
-                you can choose any folder on your device.
-              </li>
-            </ul>
-
-            {!caps.fsAccess && (
-              <div className="mt-3 border-[1.5px] border-[var(--ink)] bg-[#ffb3c1] px-3 py-2 font-mono text-[10px] font-bold">
-                File System Access API is not available in this browser. Use desktop Chrome or
-                Edge to pick a local folder.
-              </div>
-            )}
-
-            <div className="mt-5 flex flex-wrap items-center gap-2.5">
-              <button
-                type="button"
-                disabled={!caps.fsAccess}
-                onClick={() =>
-                  void (saveLocation && !saveLocationGranted
-                    ? regrantSaveLocation()
-                    : chooseSaveLocation())
-                }
-                className="ref-btn-dark inline-flex items-center gap-2 px-4 py-2 font-mono text-xs font-bold uppercase disabled:cursor-not-allowed disabled:opacity-45"
-              >
-                <FolderOpen className="h-4 w-4" />
-                <span>
-                  {saveLocation && !saveLocationGranted
-                    ? 'Re-grant Folder Access'
-                    : 'Choose Folder & Grant Permission'}
-                </span>
-              </button>
-              {saveLocation && (
-                <button
-                  type="button"
-                  disabled={!caps.fsAccess}
-                  onClick={() => void chooseSaveLocation()}
-                  className="ref-btn-light inline-flex items-center gap-2 px-3 py-2 font-mono text-xs font-bold uppercase disabled:cursor-not-allowed disabled:opacity-45"
-                >
-                  Pick Different Folder
-                </button>
-              )}
-            </div>
-
-            <Link
-              href="/"
-              className="ref-btn-light mt-3 flex w-full items-center justify-center gap-2 px-4 py-2 text-center font-mono text-[11px] font-bold uppercase"
-            >
-              <ArrowLeft className="h-3.5 w-3.5 shrink-0" />
-              <span>I&apos;m here to download — not planning to seed or contribute</span>
-            </Link>
-
-            <p className="mt-3 font-mono text-[10px] text-[var(--ink-muted)]">
-              The console stays locked behind this prompt until a folder is selected and
-              permission is granted. Choosing the option above returns you to the home page.
-            </p>
-          </div>
-        </div>
-      )}
+      <SaveLocationModal
+        open={needsSaveLocation}
+        showHomeLink
+        footerNote="The console stays locked behind this prompt until a folder is selected and permission is granted. Choosing the option above returns you to the home page."
+      />
     </div>
   );
 }

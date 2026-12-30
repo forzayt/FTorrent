@@ -3,6 +3,7 @@ import './globals.css';
 import { AppProvider } from '@/components/AppContext';
 import { Footer } from '@/components/Footer';
 import { Navbar } from '@/components/Navbar';
+import { SaveLocationPromptHost } from '@/components/SaveLocationModal';
 import { ToastHost } from '@/components/ToastHost';
 
 export const metadata: Metadata = {
@@ -44,6 +45,7 @@ export default function RootLayout({
             {children}
           </main>
           <Footer />
+          <SaveLocationPromptHost />
           <ToastHost />
         </AppProvider>
       </body>

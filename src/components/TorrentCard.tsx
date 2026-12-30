@@ -260,7 +260,7 @@ export function TorrentCard({ entry, index, swarm, transfer }: TorrentCardProps)
             type="button"
             onClick={() => void contributeSeeds(entry)}
             className="ref-btn-light flex h-[31px] w-[31px] shrink-0 items-center justify-center hover:bg-[#ffe478]"
-            title="Contribute Seeds (download missing pieces & seed)"
+            title="Contribute Seeds (requires a granted save/seed folder)"
             aria-label="Contribute Seeds"
           >
             <HeartHandshake className="h-3.5 w-3.5" />

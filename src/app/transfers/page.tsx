@@ -164,8 +164,8 @@ export default function TransfersPage() {
           <div className="ref-card-static px-6 py-10 text-center">
             <p className="font-display text-xl font-bold">No active downloads or seeds in this tab</p>
             <p className="mt-1 font-mono text-xs text-[var(--ink-muted)]">
-              Start a download, click Contribute Seeds on a low-seed torrent, or share a local
-              folder.
+              Start a download, grant a save/seed folder in Console → Settings and contribute
+              seeds on a low-seed torrent, or share a local folder.
             </p>
           </div>
         ) : (

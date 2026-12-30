@@ -97,6 +97,8 @@ interface AppContextValue {
   chooseSaveLocation: () => Promise<boolean>;
   regrantSaveLocation: () => Promise<boolean>;
   clearSaveLocation: () => Promise<void>;
+  saveLocationPrompt: { action: 'contribute'; entryName?: string } | null;
+  dismissSaveLocationPrompt: () => void;
   removeLocalEntry: (infohash: string) => Promise<void>;
   removePrivateEntry: (infohash: string) => Promise<void>;
   persistHandleRecord: (record: SavedHandleRecord) => Promise<void>;
@@ -150,6 +152,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [saveLocation, setSaveLocation] = useState<SavedSaveLocation | null>(null);
   const [saveLocationGranted, setSaveLocationGranted] = useState(false);
   const [saveLocationLoading, setSaveLocationLoading] = useState(true);
+  const [saveLocationPrompt, setSaveLocationPrompt] = useState<{
+    action: 'contribute';
+    entryName?: string;
+  } | null>(null);
 
   const [blacklist, setBlacklist] = useState<BlacklistSnapshot | null>(null);
   const [blacklistLoading, setBlacklistLoading] = useState(true);
@@ -393,6 +399,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setSaveLocationGranted(false);
     pushToast('Cleared local save folder reference', 'info');
   }, [pushToast]);
+
+  const dismissSaveLocationPrompt = useCallback(() => {
+    setSaveLocationPrompt(null);
+  }, []);
 
   // Auto-save completed downloads to <save-folder>/<infohash>/ while permission is granted.
   useEffect(() => {
@@ -697,8 +707,42 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         pushToast('WebRTC is unavailable in this browser', 'error');
         return;
       }
+
+      const label = entry.name || entry.infohash.slice(0, 8);
+
+      // Safety/consistency gate: never contribute via memory-only mode.
+      // A granted local save/seed folder is mandatory before joining the swarm.
+      if (!saveLocation || !saveLocationGranted) {
+        setSaveLocationPrompt({
+          action: 'contribute',
+          entryName: entry.name || entry.infohash.slice(0, 8),
+        });
+        pushToast(
+          `Choose and grant a local save/seed folder before contributing seeds`,
+          'warn'
+        );
+        return;
+      }
+
+      const stillGranted = await queryHandlePermission(
+        saveLocation.directoryHandle,
+        'readwrite'
+      );
+      if (!stillGranted) {
+        setSaveLocationGranted(false);
+        setSaveLocationPrompt({
+          action: 'contribute',
+          entryName: entry.name || entry.infohash.slice(0, 8),
+        });
+        pushToast(
+          `Folder access needed for "${saveLocation.name}" before contributing seeds`,
+          'warn'
+        );
+        return;
+      }
+
       try {
-        pushToast(`Contributing seeds for ${entry.name || entry.infohash.slice(0, 8)}…`, 'info');
+        pushToast(`Contributing seeds for ${label} into "${saveLocation.name}"…`, 'info');
         await startDownloadOrContribute({
           magnetURI: entry.magnetURI,
           infohash: entry.infohash,
@@ -710,7 +754,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         pushToast(err instanceof Error ? err.message : 'Contribute Seeds failed to start', 'error');
       }
     },
-    [blacklist, caps.webrtc, pushToast]
+    [blacklist, caps.webrtc, pushToast, saveLocation, saveLocationGranted]
   );
 
   const togglePauseTransfer = useCallback((infohash: string) => {
@@ -740,6 +784,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     chooseSaveLocation,
     regrantSaveLocation,
     clearSaveLocation,
+    saveLocationPrompt,
+    dismissSaveLocationPrompt,
     removeLocalEntry,
     removePrivateEntry,
     persistHandleRecord,

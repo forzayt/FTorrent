@@ -10,7 +10,7 @@
   - **Private:** Unlisted — never added to the public feed. Generates a self-contained share link encoding metadata inside the `#ft=...` URL hash fragment (never sent in HTTP request paths).
 - **P2P Community Feed Gossip:** Open tabs join a shared WebRTC room via the WSS trackers (signaling only) and exchange TorrentEntry announcements peer-to-peer. New uploads propagate automatically across connected peers and cache in IndexedDB.
 - **Live WebSocket Tracker Scraping:** Queries WebRTC-compatible `wss://` trackers directly from the browser for real seed/leech counts (`—` when unreachable — no fabricated metrics).
-- **Contribute Seeds:** One-click flow on low-seed torrents that fetches missing pieces over WebRTC and automatically seeds them while the tab remains open.
+- **Contribute Seeds:** One-click flow on low-seed torrents that fetches missing pieces over WebRTC and automatically seeds them while the tab remains open. A granted local save/seed folder is required first; memory-only contribution is disabled and prompts for folder permission instead.
 - **Community `blacklist.json` Moderation:** Fetches `blacklist.json` from GitHub with configurable custom URL, offline fallback, and an interactive inspector/tester on `/about#blacklist`.
 - **Static Export (`output: 'export'`):** No custom backend or database required. Deployable to GitHub Pages, Cloudflare Pages, Netlify, or Vercel.
 
