@@ -141,18 +141,10 @@ export interface MyFileRecord {
   name: string;
   size: number;
   type: string;
+  kind?: 'file' | 'folder';
+  fileCount?: number;
   visibility: TorrentVisibility;
   status: MyFileStatus;
-  folderId?: string | null;
-  createdAt: string;
-  updatedAt: string;
-}
-
-export interface MyFolderRecord {
-  id: string;
-  name: string;
-  description?: string;
-  visibility: TorrentVisibility;
   createdAt: string;
   updatedAt: string;
 }
