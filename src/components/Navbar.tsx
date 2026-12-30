@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { useApp } from './AppContext';
 import { SHOW_BLACKLIST_INSPECTOR } from '@/lib/constants';
+import { formatSpeed } from '@/lib/format';
 
 /**
  * Exact window-chrome top bar from desing_ref_ui_ux.jpg:
@@ -23,11 +24,13 @@ import { SHOW_BLACKLIST_INSPECTOR } from '@/lib/constants';
  */
 export function Navbar() {
   const pathname = usePathname();
-  const { transfers, blacklist, caps } = useApp();
+  const { transfers, blacklist } = useApp();
   const [mobileOpen, setMobileOpen] = useState(false);
 
   const activeCount = transfers.length;
   const seedingCount = transfers.filter((t) => t.state === 'seeding').length;
+  const totalDown = transfers.reduce((sum, t) => sum + t.downloadSpeed, 0);
+  const totalUp = transfers.reduce((sum, t) => sum + t.uploadSpeed, 0);
 
   const normalize = (p: string) => (p.length > 1 && p.endsWith('/') ? p.slice(0, -1) : p);
   const current = normalize(pathname || '/');
@@ -116,27 +119,30 @@ export function Navbar() {
             </Link>
           )}
 
-          {/* 3 tactile window status dots from reference */}
-          <div
-            className="hidden items-center gap-1.5 sm:flex"
-            title={`WebRTC: ${caps.webrtc ? 'Ready' : 'Missing'} · FS Access: ${caps.fsAccess ? 'Supported' : 'Fallback'} · Blacklist: ${blacklist?.mode || 'syncing'}`}
-          >
-            <span
-              className={`h-3 w-3 rounded-full border-[1.5px] border-[var(--ink)] ${
-                caps.webrtc ? 'bg-[#22c55e]' : 'bg-[#ef4444]'
-              }`}
-            />
-            <span
-              className={`h-3 w-3 rounded-full border-[1.5px] border-[var(--ink)] ${
-                caps.fsAccess ? 'bg-[#38bdf8]' : 'bg-[#f59e0b]'
-              }`}
-            />
-            <span
-              className={`h-3 w-3 rounded-full border-[1.5px] border-[var(--ink)] ${
-                blacklist?.mode === 'error' ? 'bg-[#ff4d6d]' : 'bg-[#ff6aa2]'
-              }`}
-            />
-          </div>
+          {/* Live realtime transfer speeds — only visible while bytes are moving */}
+          {(totalDown > 0 || totalUp > 0) && (
+            <div
+              className="hidden items-center gap-2 border-[1.5px] border-[var(--ink)] bg-white px-2 py-1 font-mono text-[10px] font-bold text-[var(--ink)] shadow-[2px_2px_0px_#171717] sm:flex"
+              title={`Live speeds · ${activeCount} active transfer${activeCount === 1 ? '' : 's'}`}
+              aria-label="Live transfer speeds"
+            >
+              {totalDown > 0 && (
+                <span className="inline-flex items-center gap-1 text-[#16a34a]">
+                  <span aria-hidden="true">↓</span>
+                  <span>{formatSpeed(totalDown)}</span>
+                </span>
+              )}
+              {totalDown > 0 && totalUp > 0 && (
+                <span className="h-3 w-px bg-[var(--ink)]/25" aria-hidden="true" />
+              )}
+              {totalUp > 0 && (
+                <span className="inline-flex items-center gap-1 text-[#2563eb]">
+                  <span aria-hidden="true">↑</span>
+                  <span>{formatSpeed(totalUp)}</span>
+                </span>
+              )}
+            </div>
+          )}
 
           <Link
             href="/console"
