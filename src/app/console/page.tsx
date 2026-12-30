@@ -10,11 +10,14 @@ import {
   Bell,
   CheckCircle2,
   Cpu,
+  Download,
   Eye,
   FolderOpen,
   Gauge,
   HardDrive,
   LayoutDashboard,
+  Link2,
+  Loader2,
   Lock,
   Network,
   Pause,
@@ -35,10 +38,19 @@ import {
 import { useApp } from '@/components/AppContext';
 import TransfersPage from '@/app/transfers/page';
 import {
+  CATEGORY_LABELS,
   DEFAULT_SAVE_LOCATION_NAME,
   DEFAULT_WSS_TRACKERS,
   REQUIRE_SAVE_LOCATION,
 } from '@/lib/constants';
+import {
+  pickLocalDirectory,
+  pickLocalFiles,
+  sourceFromFileList,
+  triggerBrowserDownload,
+  type SelectedLocalSource,
+} from '@/lib/fs-access';
+import { buildShareLink } from '@/lib/share-link';
 import {
   deleteMyFile,
   getAllLocalHandles,
@@ -47,10 +59,18 @@ import {
   getPrivateHistoryEntries,
   saveMyFile,
 } from '@/lib/storage';
-import { formatBytes, formatSpeed, truncateHash } from '@/lib/format';
+import {
+  formatBytes,
+  formatSpeed,
+  inferCategoryFromFiles,
+  truncateHash,
+} from '@/lib/format';
+import { seedLocalFiles } from '@/lib/webtorrent-client';
 import type {
   MyFileRecord,
   MyFileStatus,
+  TorrentCategory,
+  TorrentEntry,
   TorrentVisibility,
 } from '@/types/torrent';
 
@@ -111,6 +131,18 @@ const EMPTY_FILE_FORM: FileFormState = {
   status: 'Idle',
 };
 
+interface UploadResultState {
+  name: string;
+  infohash: string;
+  magnetURI: string;
+  shareLink: string;
+  visibility: TorrentVisibility;
+  published: boolean;
+  fileCount: number;
+  torrentBlobUrl?: string;
+  torrentBytes?: Uint8Array;
+}
+
 function statusStyle(status: string) {
   switch (status) {
     case 'seeding':
@@ -148,6 +180,9 @@ export default function ConsolePage() {
     scrapeHashes,
     isLoadingFeed,
     refreshFeed,
+    publishPublicEntry,
+    recordPrivateEntry,
+    persistHandleRecord,
     togglePauseTransfer,
     stopTransfer,
     saveLocation,
@@ -174,12 +209,21 @@ export default function ConsolePage() {
   // Local library (MY FILES: uploaded files + folders) persisted in IndexedDB
   const [myFiles, setMyFiles] = useState<MyFileRecord[]>([]);
   const [libraryLoading, setLibraryLoading] = useState(true);
+  const [uploading, setUploading] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const folderInputRef = useRef<HTMLInputElement | null>(null);
 
   const [fileModalOpen, setFileModalOpen] = useState(false);
   const [editingFileId, setEditingFileId] = useState<string | null>(null);
   const [fileForm, setFileForm] = useState<FileFormState>(EMPTY_FILE_FORM);
+
+  const [pendingUpload, setPendingUpload] = useState<SelectedLocalSource | null>(null);
+  const [uploadTitle, setUploadTitle] = useState('');
+  const [uploadDescription, setUploadDescription] = useState('');
+  const [uploadCategory, setUploadCategory] = useState<TorrentCategory>('other');
+  const [uploadVisibility, setUploadVisibility] = useState<TorrentVisibility>('public');
+  const [uploadTrackers, setUploadTrackers] = useState(DEFAULT_WSS_TRACKERS.join('\n'));
+  const [uploadResult, setUploadResult] = useState<UploadResultState | null>(null);
 
   const sortFiles = (items: MyFileRecord[]) =>
     [...items].sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
@@ -503,76 +547,201 @@ export default function ConsolePage() {
     pushToast(`Removed "${file.name}"`, 'info');
   };
 
-  const handlePickFiles = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const picks = Array.from(e.target.files || []);
-    e.target.value = '';
-    if (picks.length === 0) return;
-    const now = new Date().toISOString();
-    const created = picks.map<MyFileRecord>((file) => ({
-      id: makeLibraryId(),
-      name: file.name,
-      size: file.size,
-      type: inferFileType(file.name),
-      kind: 'file' as const,
-      visibility: 'public' as TorrentVisibility,
-      status: 'Idle' as MyFileStatus,
-      createdAt: now,
-      updatedAt: now,
-    }));
-    for (const record of created) {
-      await saveMyFile(record);
-    }
-    setMyFiles((prev) => sortFiles([...prev, ...created]));
-    pushToast(
-      created.length === 1
-        ? `Uploaded "${created[0].name}" to My Files`
-        : `Uploaded ${created.length} files to My Files`,
-      'success'
-    );
+  const queueUpload = (source: SelectedLocalSource | null) => {
+    if (!source || source.files.length === 0) return;
+    setPendingUpload(source);
+    setUploadTitle(source.name);
+    setUploadDescription('');
+    setUploadCategory(inferCategoryFromFiles(source.metas.map((m) => m.name)));
+    setUploadVisibility('public');
+    setUploadTrackers(DEFAULT_WSS_TRACKERS.join('\n'));
+    setUploadResult(null);
   };
 
-  const handlePickFolder = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handlePickFiles = (e: React.ChangeEvent<HTMLInputElement>) => {
     const picks = Array.from(e.target.files || []);
     e.target.value = '';
     if (picks.length === 0) return;
-    const now = new Date().toISOString();
+    queueUpload(sourceFromFileList(picks, 'files'));
+  };
 
-    // Group files by their top-level folder (webkitRelativePath = "Folder/sub/file.ext")
-    const groups = new Map<string, { size: number; count: number; firstFile: string }>();
-    for (const file of picks) {
-      const rel = file.webkitRelativePath || file.name;
-      const root = rel.includes('/') ? rel.split('/')[0] : rel;
-      const current = groups.get(root);
-      if (current) {
-        current.size += file.size;
-        current.count += 1;
+  const handlePickFolder = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const picks = Array.from(e.target.files || []);
+    e.target.value = '';
+    if (picks.length === 0) return;
+    queueUpload(sourceFromFileList(picks, 'directory'));
+  };
+
+  const handleUploadFilesClick = async () => {
+    if (!caps.fsAccess) {
+      fileInputRef.current?.click();
+      return;
+    }
+    try {
+      const picked = await pickLocalFiles();
+      if (picked) queueUpload(picked);
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') return;
+      pushToast(err instanceof Error ? err.message : 'File selection failed', 'error');
+    }
+  };
+
+  const handleUploadFolderClick = async () => {
+    if (!caps.fsAccess) {
+      folderInputRef.current?.click();
+      return;
+    }
+    try {
+      const picked = await pickLocalDirectory();
+      if (picked) queueUpload(picked);
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') return;
+      pushToast(err instanceof Error ? err.message : 'Folder access failed', 'error');
+    }
+  };
+
+  const submitUpload = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!pendingUpload || uploading) return;
+    if (!caps.webrtc) {
+      pushToast('WebRTC is unavailable in this browser', 'error');
+      return;
+    }
+
+    const source = pendingUpload;
+    const finalName = uploadTitle.trim() || source.name;
+    const parsedTrackers = uploadTrackers
+      .split(/\r?\n|,/)
+      .map((t) => t.trim())
+      .filter((t) => t.startsWith('wss://') || t.startsWith('ws://'));
+    const trackers = parsedTrackers.length > 0 ? parsedTrackers : DEFAULT_WSS_TRACKERS;
+
+    setUploading(true);
+    try {
+      pushToast(
+        `Hashing & seeding "${finalName}" (${source.files.length} file${
+          source.files.length === 1 ? '' : 's'
+        })…`,
+        'info'
+      );
+      const { snapshot, torrent } = await seedLocalFiles({
+        files: source.files,
+        name: finalName,
+        comment: uploadDescription.trim() || undefined,
+        trackers,
+        isPrivate: uploadVisibility === 'private',
+      });
+      const infohash = snapshot.infohash.toLowerCase();
+      const now = new Date().toISOString();
+      const entry: TorrentEntry = {
+        infohash,
+        name: finalName,
+        description: uploadDescription.trim() || undefined,
+        size: snapshot.totalSize || source.totalSize,
+        files: source.metas.length > 0 ? source.metas : snapshot.files,
+        category: uploadCategory,
+        visibility: uploadVisibility,
+        source: 'local',
+        createdAt: now,
+        trackers,
+        magnetURI: torrent.magnetURI,
+        hasLocalHandles: Boolean(source.directoryHandle || source.fileHandles?.length),
+      };
+
+      let published = false;
+      if (uploadVisibility === 'public') {
+        const pubRes = await publishPublicEntry(entry);
+        if (!pubRes.ok) {
+          pushToast(
+            `"${finalName}" blocked from public swarm: ${pubRes.blockedBy.category}`,
+            'error'
+          );
+          await stopTransfer(infohash);
+          return;
+        }
+        published = true;
       } else {
-        groups.set(root, { size: file.size, count: 1, firstFile: file.name });
+        await recordPrivateEntry(entry);
+        pushToast('Private torrent created & seeding — share link is unlisted', 'success');
       }
-    }
 
-    const created: MyFileRecord[] = Array.from(groups.entries()).map(([folderName, info]) => ({
-      id: makeLibraryId(),
-      name: folderName,
-      size: info.size,
-      type: 'FOLDER',
-      kind: 'folder' as const,
-      fileCount: info.count,
-      visibility: 'public' as TorrentVisibility,
-      status: 'Idle' as MyFileStatus,
-      createdAt: now,
-      updatedAt: now,
-    }));
-    for (const record of created) {
+      if (source.directoryHandle || source.fileHandles?.length) {
+        await persistHandleRecord({
+          infohash: entry.infohash,
+          name: entry.name,
+          kind: source.kind,
+          directoryHandle: source.directoryHandle,
+          fileHandles: source.fileHandles,
+          visibility: uploadVisibility,
+          createdAt: entry.createdAt,
+          totalSize: entry.size,
+          fileCount: source.files.length,
+        });
+      }
+
+      const record: MyFileRecord = {
+        id: makeLibraryId(),
+        infohash,
+        name: finalName,
+        size: entry.size,
+        type:
+          source.kind === 'directory'
+            ? 'FOLDER'
+            : inferFileType(source.metas[0]?.name || finalName),
+        kind: source.kind === 'directory' ? 'folder' : 'file',
+        fileCount: source.files.length,
+        visibility: uploadVisibility,
+        status: 'Seeding',
+        createdAt: now,
+        updatedAt: now,
+      };
       await saveMyFile(record);
+      setMyFiles((prev) => sortFiles([...prev, record]));
+      setUploadResult({
+        name: finalName,
+        infohash,
+        magnetURI: entry.magnetURI,
+        shareLink: buildShareLink(entry),
+        visibility: uploadVisibility,
+        published,
+        fileCount: source.files.length,
+        torrentBlobUrl: torrent.torrentFileBlobURL,
+        torrentBytes: torrent.torrentFile,
+      });
+      setPendingUpload(null);
+    } catch (err) {
+      pushToast(err instanceof Error ? err.message : 'Upload failed', 'error');
+    } finally {
+      setUploading(false);
     }
-    setMyFiles((prev) => sortFiles([...prev, ...created]));
-    pushToast(
-      created.length === 1
-        ? `Uploaded folder "${created[0].name}" (${created[0].fileCount} files)`
-        : `Uploaded ${created.length} folders to My Files`,
-      'success'
-    );
+  };
+
+  const copyUploadValue = async (value: string, label: string) => {
+    try {
+      await navigator.clipboard.writeText(value);
+      pushToast(`Copied ${label}`, 'success');
+    } catch {
+      pushToast('Clipboard access blocked', 'warn');
+    }
+  };
+
+  const handleDownloadUploadTorrent = () => {
+    if (!uploadResult) return;
+    if (uploadResult.torrentBytes) {
+      const copy = new Uint8Array(uploadResult.torrentBytes.length);
+      copy.set(uploadResult.torrentBytes);
+      triggerBrowserDownload(
+        new Blob([copy], { type: 'application/x-bittorrent' }),
+        `${uploadResult.name}.torrent`
+      );
+      return;
+    }
+    if (uploadResult.torrentBlobUrl) {
+      const a = document.createElement('a');
+      a.href = uploadResult.torrentBlobUrl;
+      a.download = `${uploadResult.name}.torrent`;
+      a.click();
+    }
   };
 
   return (
@@ -1000,8 +1169,8 @@ export default function ConsolePage() {
                 <div>
                   <h2 className="font-display text-3xl font-bold">MY FILES</h2>
                   <p className="font-mono text-[11px] text-[var(--ink-muted)]">
-                    Upload files or folders to your local library. Metadata is saved in IndexedDB —
-                    bytes stay on your disk.
+                    Upload files or folders to hash, seed, and announce them to the swarm. Configure
+                    title, category, visibility, and trackers before publishing.
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
@@ -1009,7 +1178,7 @@ export default function ConsolePage() {
                     ref={fileInputRef}
                     type="file"
                     multiple
-                    onChange={(e) => void handlePickFiles(e)}
+                    onChange={handlePickFiles}
                     className="hidden"
                   />
                   <input
@@ -1017,27 +1186,111 @@ export default function ConsolePage() {
                     type="file"
                     multiple
                     webkitdirectory=""
-                    onChange={(e) => void handlePickFolder(e)}
+                    onChange={handlePickFolder}
                     className="hidden"
                   />
                   <button
                     type="button"
-                    onClick={() => fileInputRef.current?.click()}
-                    className="ref-btn-yellow inline-flex items-center gap-1.5 px-3 py-1.5 font-mono text-[11px] font-bold uppercase"
+                    disabled={uploading}
+                    onClick={() => void handleUploadFilesClick()}
+                    className="ref-btn-yellow inline-flex items-center gap-1.5 px-3 py-1.5 font-mono text-[11px] font-bold uppercase disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     <HardDrive className="h-3.5 w-3.5" />
-                    <span>Upload Files</span>
+                    <span>{uploading ? 'Uploading…' : 'Upload Files'}</span>
                   </button>
                   <button
                     type="button"
-                    onClick={() => folderInputRef.current?.click()}
-                    className="ref-btn-yellow inline-flex items-center gap-1.5 px-3 py-1.5 font-mono text-[11px] font-bold uppercase"
+                    disabled={uploading}
+                    onClick={() => void handleUploadFolderClick()}
+                    className="ref-btn-yellow inline-flex items-center gap-1.5 px-3 py-1.5 font-mono text-[11px] font-bold uppercase disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     <FolderOpen className="h-3.5 w-3.5" />
-                    <span>Upload Folder</span>
+                    <span>{uploading ? 'Uploading…' : 'Upload Folder'}</span>
                   </button>
                 </div>
               </div>
+
+              {uploadResult && (
+                <section className="space-y-3 border-[1.5px] border-[var(--ink)] bg-[#fff6cf] p-4 shadow-[4px_4px_0px_#171717]">
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div>
+                      <div className="inline-flex items-center gap-1.5 border border-[var(--ink)] bg-white px-2 py-0.5 font-mono text-[9px] font-bold uppercase tracking-wider">
+                        {uploadResult.visibility === 'public' ? (
+                          <>
+                            <Radio className="h-3 w-3 text-[#16a34a]" />
+                            <span>Announced &amp; Seeding Live</span>
+                          </>
+                        ) : (
+                          <>
+                            <Lock className="h-3 w-3 text-[#6d28d9]" />
+                            <span>Private Unlisted Link Ready</span>
+                          </>
+                        )}
+                      </div>
+                      <h3 className="mt-1 font-display text-2xl font-bold">{uploadResult.name}</h3>
+                      <p className="font-mono text-[10px] text-[var(--ink-muted)]">
+                        {uploadResult.fileCount} file{uploadResult.fileCount === 1 ? '' : 's'} ·{' '}
+                        {uploadResult.infohash}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setUploadResult(null)}
+                      className="flex h-7 w-7 items-center justify-center border-[1.5px] border-[var(--ink)] bg-white hover:bg-[#ffb3c1]"
+                      aria-label="Dismiss upload result"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+
+                  <div className="flex flex-col gap-2 sm:flex-row">
+                    <input
+                      type="text"
+                      readOnly
+                      value={uploadResult.shareLink}
+                      className="flex-1 border-[1.5px] border-[var(--ink)] bg-white px-2.5 py-1.5 font-mono text-[10px] focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => void copyUploadValue(uploadResult.shareLink, 'share link')}
+                      className="ref-btn-dark inline-flex items-center justify-center gap-1.5 px-3 py-1.5 font-mono text-[10px] font-bold uppercase"
+                    >
+                      <Link2 className="h-3 w-3" />
+                      <span>Copy Link</span>
+                    </button>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => void copyUploadValue(uploadResult.magnetURI, 'magnet URI')}
+                      className="ref-btn-light inline-flex items-center gap-1.5 px-3 py-1.5 font-mono text-[10px] font-bold uppercase"
+                    >
+                      <span>Copy Magnet</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleDownloadUploadTorrent}
+                      className="ref-btn-light inline-flex items-center gap-1.5 px-3 py-1.5 font-mono text-[10px] font-bold uppercase"
+                    >
+                      <Download className="h-3 w-3" />
+                      <span>Download .torrent</span>
+                    </button>
+                    <Link
+                      href={`/torrent/?ih=${encodeURIComponent(uploadResult.infohash)}&m=${encodeURIComponent(uploadResult.magnetURI)}`}
+                      className="ref-btn-light inline-flex items-center gap-1.5 px-3 py-1.5 font-mono text-[10px] font-bold uppercase"
+                    >
+                      <span>Open Torrent</span>
+                    </Link>
+                  </div>
+
+                  <p className="font-mono text-[10px] leading-relaxed text-[var(--ink-soft)]">
+                    {uploadResult.visibility === 'public'
+                      ? 'This torrent is announced over WebRTC gossip to connected FTorrent peers and appears live in the Community Feed. Keep this tab open to continue seeding.'
+                      : 'Unlisted — never added to the Community Feed. Share the link or magnet URI only with people you trust; keep this tab open to seed.'}
+                  </p>
+                </section>
+              )}
 
               <div className="relative">
                 <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--ink-muted)]" />
@@ -1677,6 +1930,156 @@ export default function ConsolePage() {
               >
                 Save Changes
               </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Upload & publish modal */}
+      {pendingUpload && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-[#171717]/55 p-4 backdrop-blur-md"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="upload-modal-title"
+        >
+          <form
+            onSubmit={(e) => void submitUpload(e)}
+            className="my-auto w-full max-w-lg space-y-4 border-[1.5px] border-[var(--ink)] bg-[#fff2b2] p-5 shadow-[6px_6px_0px_#171717]"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <div className="font-mono text-[9px] font-bold uppercase tracking-widest text-[var(--ink-muted)]">
+                  My Files · Upload
+                </div>
+                <h2 id="upload-modal-title" className="font-display text-2xl font-bold">
+                  Publish Torrent
+                </h2>
+              </div>
+              <button
+                type="button"
+                disabled={uploading}
+                onClick={() => setPendingUpload(null)}
+                className="flex h-8 w-8 items-center justify-center border-[1.5px] border-[var(--ink)] bg-white hover:bg-[#ffb3c1] disabled:opacity-45"
+                aria-label="Close"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="border-[1.5px] border-[var(--ink)] bg-white p-3 font-mono">
+              <div className="truncate text-xs font-bold">{pendingUpload.name}</div>
+              <div className="mt-0.5 text-[10px] text-[var(--ink-muted)]">
+                {pendingUpload.files.length} file
+                {pendingUpload.files.length === 1 ? '' : 's'} ·{' '}
+                {formatBytes(pendingUpload.totalSize)} ·{' '}
+                {pendingUpload.viaFsAccess
+                  ? 'Zero-copy handle linked (resumable)'
+                  : 'In-session only (re-upload after reload)'}
+              </div>
+            </div>
+
+            <label className="block font-mono text-[10px] font-bold uppercase tracking-wider">
+              Torrent Title
+              <input
+                type="text"
+                required
+                value={uploadTitle}
+                onChange={(e) => setUploadTitle(e.target.value)}
+                placeholder="e.g., Linux-ISO-Bundle"
+                className="mt-1 w-full border-[1.5px] border-[var(--ink)] bg-white px-2.5 py-1.5 font-mono text-xs font-normal normal-case focus:outline-none"
+              />
+            </label>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <label className="block font-mono text-[10px] font-bold uppercase tracking-wider">
+                Category
+                <select
+                  value={uploadCategory}
+                  onChange={(e) => setUploadCategory(e.target.value as TorrentCategory)}
+                  className="mt-1 w-full border-[1.5px] border-[var(--ink)] bg-white px-2.5 py-1.5 font-mono text-xs font-normal focus:outline-none"
+                >
+                  {Object.entries(CATEGORY_LABELS).map(([value, label]) => (
+                    <option key={value} value={value}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="block font-mono text-[10px] font-bold uppercase tracking-wider">
+                Visibility
+                <select
+                  value={uploadVisibility}
+                  onChange={(e) =>
+                    setUploadVisibility(e.target.value as TorrentVisibility)
+                  }
+                  className="mt-1 w-full border-[1.5px] border-[var(--ink)] bg-white px-2.5 py-1.5 font-mono text-xs font-normal focus:outline-none"
+                >
+                  <option value="public">Public — announce to swarm</option>
+                  <option value="private">Private — unlisted share link</option>
+                </select>
+              </label>
+            </div>
+
+            <p className="font-mono text-[10px] leading-relaxed text-[var(--ink-soft)]">
+              {uploadVisibility === 'public'
+                ? 'Public torrents are checked against the blacklist, announced live over WebRTC gossip, and listed in the Community Feed.'
+                : 'Private torrents are never added to the Community Feed. They are reachable only via their encoded share link or magnet URI.'}
+            </p>
+
+            <label className="block font-mono text-[10px] font-bold uppercase tracking-wider">
+              Description (optional)
+              <textarea
+                rows={2}
+                value={uploadDescription}
+                onChange={(e) => setUploadDescription(e.target.value)}
+                placeholder="Brief note, checksum hint, or license info…"
+                className="mt-1 w-full border-[1.5px] border-[var(--ink)] bg-white px-2.5 py-1.5 font-mono text-xs font-normal normal-case focus:outline-none"
+              />
+            </label>
+
+            <label className="block font-mono text-[10px] font-bold uppercase tracking-wider">
+              WebSocket Trackers (WSS only)
+              <textarea
+                rows={3}
+                value={uploadTrackers}
+                onChange={(e) => setUploadTrackers(e.target.value)}
+                className="mt-1 w-full border-[1.5px] border-[var(--ink)] bg-white px-2.5 py-1.5 font-mono text-[10px] font-normal normal-case focus:outline-none"
+              />
+            </label>
+
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t-[1.5px] border-dashed border-[var(--ink)]/30 pt-3">
+              <span className="max-w-[230px] font-mono text-[10px] leading-relaxed text-[var(--ink-soft)]">
+                Hashing happens locally in your browser. Keep this tab open while seeding.
+              </span>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={uploading}
+                  onClick={() => setPendingUpload(null)}
+                  className="ref-btn-light px-3 py-1.5 font-mono text-[11px] font-bold uppercase disabled:opacity-45"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={uploading}
+                  className="ref-btn-dark inline-flex items-center gap-1.5 px-4 py-1.5 font-mono text-[11px] font-bold uppercase disabled:cursor-not-allowed disabled:opacity-45"
+                >
+                  {uploading ? (
+                    <>
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      <span>Hashing &amp; Seeding…</span>
+                    </>
+                  ) : (
+                    <span>
+                      {uploadVisibility === 'public'
+                        ? 'Check Blacklist & Announce'
+                        : 'Create Private Link'}
+                    </span>
+                  )}
+                </button>
+              </div>
             </div>
           </form>
         </div>

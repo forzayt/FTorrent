@@ -426,7 +426,10 @@ export default function LandingPage() {
           <Link href="/swarm" className="ref-btn-yellow px-4 py-2 font-mono text-xs font-bold uppercase">
             Explore Swarm
           </Link>
-          <Link href="/share" className="ref-btn-dark px-4 py-2 font-mono text-xs font-bold uppercase">
+          <Link
+            href="/console?tab=files"
+            className="ref-btn-dark px-4 py-2 font-mono text-xs font-bold uppercase"
+          >
             Share Files
           </Link>
           <Link

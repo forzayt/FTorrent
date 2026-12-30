@@ -116,11 +116,11 @@ export default function TransfersPage() {
           </h1>
         </div>
         <Link
-          href="/share"
+          href="/console?tab=files"
           className="ref-btn-dark inline-flex items-center gap-2 px-4 py-2 font-mono text-xs font-bold uppercase"
         >
           <Upload className="h-3.5 w-3.5" />
-          <span>Share Local Files</span>
+          <span>Upload &amp; Share Files</span>
         </Link>
       </div>
 
