@@ -22,6 +22,7 @@ import {
   Pause,
   Pencil,
   Play,
+  Plus,
   Radio,
   RefreshCw,
   Search,
@@ -223,7 +224,9 @@ export default function ConsolePage() {
   const [uploadDescription, setUploadDescription] = useState('');
   const [uploadCategory, setUploadCategory] = useState<TorrentCategory>('other');
   const [uploadVisibility, setUploadVisibility] = useState<TorrentVisibility>('public');
-  const [uploadTrackers, setUploadTrackers] = useState(DEFAULT_WSS_TRACKERS.join('\n'));
+  const [extraTrackers, setExtraTrackers] = useState<string[]>([]);
+  const [trackerInput, setTrackerInput] = useState('');
+  const [trackerError, setTrackerError] = useState<string | null>(null);
   const [uploadResult, setUploadResult] = useState<UploadResultState | null>(null);
 
   const sortFiles = (items: MyFileRecord[]) =>
@@ -555,8 +558,40 @@ export default function ConsolePage() {
     setUploadDescription('');
     setUploadCategory(inferCategoryFromFiles(source.metas.map((m) => m.name)));
     setUploadVisibility('public');
-    setUploadTrackers(DEFAULT_WSS_TRACKERS.join('\n'));
+    setExtraTrackers([]);
+    setTrackerInput('');
+    setTrackerError(null);
     setUploadResult(null);
+  };
+
+  const addUploadTracker = () => {
+    const raw = trackerInput.trim();
+    if (!raw) return;
+    let valid = false;
+    try {
+      const parsed = new URL(raw);
+      valid = parsed.protocol === 'wss:';
+    } catch {
+      valid = false;
+    }
+    if (!valid) {
+      setTrackerError('Enter a valid wss:// tracker URL (WSS only).');
+      return;
+    }
+    const duplicate =
+      DEFAULT_WSS_TRACKERS.some((t) => t.toLowerCase() === raw.toLowerCase()) ||
+      extraTrackers.some((t) => t.toLowerCase() === raw.toLowerCase());
+    if (duplicate) {
+      setTrackerError('That tracker is already in the list.');
+      return;
+    }
+    setExtraTrackers((prev) => [...prev, raw]);
+    setTrackerInput('');
+    setTrackerError(null);
+  };
+
+  const removeUploadTracker = (tracker: string) => {
+    setExtraTrackers((prev) => prev.filter((t) => t !== tracker));
   };
 
   const handlePickFiles = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -611,11 +646,9 @@ export default function ConsolePage() {
 
     const source = pendingUpload;
     const finalName = uploadTitle.trim() || source.name;
-    const parsedTrackers = uploadTrackers
-      .split(/\r?\n|,/)
-      .map((t) => t.trim())
-      .filter((t) => t.startsWith('wss://') || t.startsWith('ws://'));
-    const trackers = parsedTrackers.length > 0 ? parsedTrackers : DEFAULT_WSS_TRACKERS;
+    const trackers = Array.from(
+      new Set([...DEFAULT_WSS_TRACKERS, ...extraTrackers])
+    );
 
     setUploading(true);
     try {
@@ -2050,15 +2083,92 @@ export default function ConsolePage() {
               />
             </label>
 
-            <label className="block font-mono text-[10px] font-bold uppercase tracking-wider">
-              WebSocket Trackers (WSS only)
-              <textarea
-                rows={3}
-                value={uploadTrackers}
-                onChange={(e) => setUploadTrackers(e.target.value)}
-                className="mt-1 w-full border-[1.5px] border-[var(--ink)] bg-white px-2.5 py-1.5 font-mono text-[10px] font-normal normal-case focus:outline-none"
-              />
-            </label>
+            <div className="space-y-2 font-mono text-[10px]">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-bold uppercase tracking-wider">
+                  WebSocket Trackers (WSS only)
+                </span>
+                <span className="inline-flex items-center gap-1 text-[9px] font-bold uppercase text-[var(--ink-muted)]">
+                  <Lock className="h-3 w-3" />
+                  Defaults locked
+                </span>
+              </div>
+
+              <div className="space-y-1 border-[1.5px] border-[var(--ink)] bg-white p-2">
+                {DEFAULT_WSS_TRACKERS.map((tracker) => (
+                  <div
+                    key={tracker}
+                    className="flex items-center gap-2 px-1 py-0.5 text-[10px] text-[var(--ink-soft)]"
+                  >
+                    <Lock className="h-3 w-3 shrink-0 text-[var(--ink-muted)]" />
+                    <code className="truncate font-bold text-[var(--ink)]" title={tracker}>
+                      {tracker}
+                    </code>
+                    <span className="ml-auto shrink-0 text-[9px] font-bold uppercase text-[var(--ink-muted)]">
+                      Default
+                    </span>
+                  </div>
+                ))}
+                {extraTrackers.map((tracker) => (
+                  <div
+                    key={tracker}
+                    className="flex items-center gap-2 border-t border-dashed border-[var(--ink)]/20 px-1 py-0.5 text-[10px]"
+                  >
+                    <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#16a34a]" />
+                    <code className="truncate text-[var(--ink)]" title={tracker}>
+                      {tracker}
+                    </code>
+                    <button
+                      type="button"
+                      disabled={uploading}
+                      onClick={() => removeUploadTracker(tracker)}
+                      className="ml-auto flex h-5 w-5 shrink-0 items-center justify-center border border-[var(--ink)] bg-white hover:bg-[#ffb3c1] disabled:opacity-40"
+                      aria-label={`Remove tracker ${tracker}`}
+                      title="Remove tracker"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+
+              <div className="flex items-center gap-1.5">
+                <input
+                  type="url"
+                  value={trackerInput}
+                  disabled={uploading}
+                  onChange={(e) => {
+                    setTrackerInput(e.target.value);
+                    if (trackerError) setTrackerError(null);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      addUploadTracker();
+                    }
+                  }}
+                  placeholder="Add another wss://tracker.example.com"
+                  className="min-w-0 flex-1 border-[1.5px] border-[var(--ink)] bg-white px-2.5 py-1.5 font-mono text-[10px] normal-case focus:outline-none disabled:opacity-45"
+                />
+                <button
+                  type="button"
+                  disabled={uploading || !trackerInput.trim()}
+                  onClick={addUploadTracker}
+                  className="ref-btn-light inline-flex shrink-0 items-center gap-1 px-2.5 py-1.5 font-mono text-[10px] font-bold uppercase disabled:cursor-not-allowed disabled:opacity-45"
+                >
+                  <Plus className="h-3 w-3" />
+                  <span>Add</span>
+                </button>
+              </div>
+
+              {trackerError && (
+                <p className="font-mono text-[10px] font-bold text-[#e53950]">{trackerError}</p>
+              )}
+              <p className="text-[9px] leading-relaxed text-[var(--ink-muted)]">
+                Default trackers are fixed for reliable discovery. Add extra WSS trackers if you
+                want this torrent announced on additional WebRTC trackers.
+              </p>
+            </div>
 
             <div className="flex flex-wrap items-center justify-between gap-3 border-t-[1.5px] border-dashed border-[var(--ink)]/30 pt-3">
               <span className="max-w-[230px] font-mono text-[10px] leading-relaxed text-[var(--ink-soft)]">
