@@ -7,11 +7,11 @@ import {
   Activity,
   Cpu,
   Home,
+  LayoutDashboard,
   Menu,
   Radio,
   Share2,
   ShieldCheck,
-  Upload,
   X,
 } from 'lucide-react';
 import { useApp } from './AppContext';
@@ -36,7 +36,6 @@ export function Navbar() {
   const navItems = [
     { href: '/', label: 'HOME', icon: Home },
     { href: '/swarm', label: 'SWARM', icon: Radio },
-    { href: '/share', label: 'SHARE', icon: Upload },
     {
       href: '/transfers',
       label: 'TRANSFERS',
@@ -142,11 +141,11 @@ export function Navbar() {
           </div>
 
           <Link
-            href="/share"
+            href="/console"
             className="hidden items-center gap-1.5 border-[1.5px] border-[var(--ink)] bg-white px-3 py-1 font-mono text-[11px] font-bold tracking-[0.05em] text-[var(--ink)] shadow-[2px_2px_0px_#171717] transition hover:-translate-x-[0.5px] hover:-translate-y-[0.5px] hover:bg-[#a8e8c6] sm:flex"
           >
-            <Upload className="h-3 w-3" strokeWidth={2.4} />
-            <span>SHARE</span>
+            <LayoutDashboard className="h-3 w-3" strokeWidth={2.4} />
+            <span>CONSOLE</span>
           </Link>
 
           <button

@@ -17,6 +17,7 @@ type FilterTab = 'all' | 'low-seed' | 'local' | TorrentCategory;
 export default function SwarmPage() {
   const {
     entries,
+    networkPeers,
     swarmMap,
     transfers,
     isScraping,
@@ -112,6 +113,11 @@ export default function SwarmPage() {
           <h1 className="font-display text-4xl font-bold tracking-tight text-[var(--ink)] sm:text-5xl">
             COMMUNITY FEED
           </h1>
+          <p className="mt-1 font-mono text-[11px] text-[var(--ink-muted)]">
+            {networkPeers > 0
+              ? `${networkPeers} FTorrent peer${networkPeers === 1 ? '' : 's'} online · live P2P sync`
+              : 'Live P2P mesh — waiting for other FTorrent tabs to sync…'}
+          </p>
         </div>
 
         <button

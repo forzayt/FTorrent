@@ -1,14 +1,5 @@
 import { openDB, type IDBPDatabase } from 'idb';
-import type {
-  CatalogDocument,
-  SavedHandleRecord,
-  TorrentEntry,
-} from '@/types/torrent';
-import {
-  DEFAULT_CATALOG_URL,
-  FALLBACK_CATALOG_URL,
-  STORAGE_KEYS,
-} from './constants';
+import type { SavedHandleRecord, TorrentEntry } from '@/types/torrent';
 
 interface FTorrentDB {
   handles: {
@@ -16,6 +7,10 @@ interface FTorrentDB {
     value: SavedHandleRecord;
   };
   catalog: {
+    key: string;
+    value: TorrentEntry;
+  };
+  network_catalog: {
     key: string;
     value: TorrentEntry;
   };
@@ -30,13 +25,16 @@ let dbPromise: Promise<IDBPDatabase<FTorrentDB>> | null = null;
 function getDB(): Promise<IDBPDatabase<FTorrentDB>> | null {
   if (typeof window === 'undefined' || typeof indexedDB === 'undefined') return null;
   if (!dbPromise) {
-    dbPromise = openDB<FTorrentDB>('ftorrent-db', 1, {
+    dbPromise = openDB<FTorrentDB>('ftorrent-db', 2, {
       upgrade(db) {
         if (!db.objectStoreNames.contains('handles')) {
           db.createObjectStore('handles', { keyPath: 'infohash' });
         }
         if (!db.objectStoreNames.contains('catalog')) {
           db.createObjectStore('catalog', { keyPath: 'infohash' });
+        }
+        if (!db.objectStoreNames.contains('network_catalog')) {
+          db.createObjectStore('network_catalog', { keyPath: 'infohash' });
         }
         if (!db.objectStoreNames.contains('private_history')) {
           db.createObjectStore('private_history', { keyPath: 'infohash' });
@@ -96,6 +94,49 @@ export async function deleteLocalPublicEntry(infohash: string): Promise<void> {
   await db.delete('catalog', infohash.toLowerCase());
 }
 
+export async function saveNetworkEntry(entry: TorrentEntry): Promise<void> {
+  const dbp = getDB();
+  if (!dbp) return;
+  const db = await dbp;
+  await db.put('network_catalog', {
+    ...entry,
+    infohash: entry.infohash.toLowerCase(),
+    visibility: 'public',
+    source: 'network',
+  });
+}
+
+export async function saveNetworkEntries(entries: TorrentEntry[]): Promise<void> {
+  if (entries.length === 0) return;
+  const dbp = getDB();
+  if (!dbp) return;
+  const db = await dbp;
+  const tx = db.transaction('network_catalog', 'readwrite');
+  for (const entry of entries) {
+    void tx.store.put({
+      ...entry,
+      infohash: entry.infohash.toLowerCase(),
+      visibility: 'public',
+      source: 'network',
+    });
+  }
+  await tx.done;
+}
+
+export async function getNetworkEntries(): Promise<TorrentEntry[]> {
+  const dbp = getDB();
+  if (!dbp) return [];
+  const db = await dbp;
+  return db.getAll('network_catalog');
+}
+
+export async function deleteNetworkEntry(infohash: string): Promise<void> {
+  const dbp = getDB();
+  if (!dbp) return;
+  const db = await dbp;
+  await db.delete('network_catalog', infohash.toLowerCase());
+}
+
 export async function savePrivateHistoryEntry(entry: TorrentEntry): Promise<void> {
   const dbp = getDB();
   if (!dbp) return;
@@ -126,59 +167,8 @@ export async function getEntryByInfohash(infohash: string): Promise<TorrentEntry
     if (pub) return pub;
     const priv = await db.get('private_history', ih);
     if (priv) return priv;
+    const net = await db.get('network_catalog', ih);
+    if (net) return net;
   }
-  const { entries } = await fetchCommunityCatalog();
-  return entries.find((e) => e.infohash.toLowerCase() === ih) || null;
-}
-
-export function getConfiguredCatalogUrl(): string {
-  if (typeof window === 'undefined') return DEFAULT_CATALOG_URL;
-  return window.localStorage.getItem(STORAGE_KEYS.catalogUrl) || DEFAULT_CATALOG_URL;
-}
-
-export async function fetchCommunityCatalog(): Promise<{
-  entries: TorrentEntry[];
-  source: 'github' | 'fallback';
-  sourceUrl: string;
-}> {
-  const url = getConfiguredCatalogUrl();
-  const tryFetch = async (target: string): Promise<CatalogDocument | null> => {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 5000);
-    try {
-      const res = await fetch(target, { signal: controller.signal, cache: 'no-store' });
-      if (!res.ok) return null;
-      const json = (await res.json()) as CatalogDocument;
-      if (json && Array.isArray(json.entries)) return json;
-      return null;
-    } catch {
-      return null;
-    } finally {
-      clearTimeout(timer);
-    }
-  };
-
-  const remote = await tryFetch(url);
-  if (remote) {
-    return {
-      entries: remote.entries.map((e) => ({
-        ...e,
-        infohash: e.infohash.toLowerCase(),
-        source: 'github' as const,
-      })),
-      source: 'github',
-      sourceUrl: url,
-    };
-  }
-
-  const fallback = await tryFetch(FALLBACK_CATALOG_URL);
-  return {
-    entries: (fallback?.entries || []).map((e) => ({
-      ...e,
-      infohash: e.infohash.toLowerCase(),
-      source: 'catalog' as const,
-    })),
-    source: 'fallback',
-    sourceUrl: FALLBACK_CATALOG_URL,
-  };
+  return null;
 }

@@ -3,11 +3,6 @@ export const DEFAULT_BLACKLIST_URL =
 
 export const FALLBACK_BLACKLIST_URL = '/blacklist.json';
 
-export const DEFAULT_CATALOG_URL =
-  'https://raw.githubusercontent.com/forzayt/FTorrent/main/catalog.json';
-
-export const FALLBACK_CATALOG_URL = '/catalog.json';
-
 export const DEFAULT_REPO_URL = 'https://github.com/forzayt/FTorrent';
 
 /**
@@ -29,7 +24,6 @@ export const SHOW_BLACKLIST_INSPECTOR = false;
 export const STORAGE_KEYS = {
   blacklistUrl: 'ftorrent:blacklist-url',
   blacklistCache: 'ftorrent:blacklist-cache',
-  catalogUrl: 'ftorrent:catalog-url',
   customTrackers: 'ftorrent:custom-trackers',
   lowSeedThreshold: 'ftorrent:low-seed-threshold',
 } as const;

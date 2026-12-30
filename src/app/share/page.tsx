@@ -6,7 +6,6 @@ import {
   AlertTriangle,
   ArrowRight,
   Check,
-  Copy,
   Download,
   File as FileIcon,
   FolderOpen,
@@ -26,7 +25,11 @@ import type {
   TorrentEntry,
   TorrentVisibility,
 } from '@/types/torrent';
-import { CATEGORY_LABELS, DEFAULT_WSS_TRACKERS } from '@/lib/constants';
+import {
+  CATEGORY_LABELS,
+  DEFAULT_WSS_TRACKERS,
+  SHOW_BLACKLIST_INSPECTOR,
+} from '@/lib/constants';
 import { formatBytes, inferCategoryFromFiles, truncateHash } from '@/lib/format';
 import {
   pickLocalDirectory,
@@ -74,7 +77,7 @@ export default function SharePage() {
 
   const [isCreating, setIsCreating] = useState(false);
   const [result, setResult] = useState<CreatedResult | null>(null);
-  const [copied, setCopied] = useState<'link' | 'magnet' | 'json' | 'hash' | null>(null);
+  const [copied, setCopied] = useState<'link' | 'magnet' | 'hash' | null>(null);
   const [showAllFiles, setShowAllFiles] = useState(false);
 
   const parsedTrackers = useMemo(
@@ -226,7 +229,7 @@ export default function SharePage() {
     }
   };
 
-  const copyValue = async (value: string, key: 'link' | 'magnet' | 'json' | 'hash', label: string) => {
+  const copyValue = async (value: string, key: 'link' | 'magnet' | 'hash', label: string) => {
     try {
       await navigator.clipboard.writeText(value);
       setCopied(key);
@@ -252,8 +255,6 @@ export default function SharePage() {
       a.click();
     }
   };
-
-  const catalogSnippet = result ? JSON.stringify(result.entry, null, 2) : '';
 
   return (
     <div className="mx-auto max-w-4xl space-y-8">
@@ -348,7 +349,7 @@ export default function SharePage() {
                 ) : result.entry.visibility === 'public' ? (
                   <>
                     <Sparkles className="h-3.5 w-3.5 text-[#16a34a]" />
-                    <span>Published &amp; Seeding Live</span>
+                    <span>Announced &amp; Seeding Live</span>
                   </>
                 ) : (
                   <>
@@ -444,23 +445,13 @@ export default function SharePage() {
 
           {result.published && (
             <div className="space-y-2 border-[1.5px] border-[var(--ink)] bg-white p-3.5">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="font-mono text-[11px] font-bold">
-                  Zero-Backend Community Listing Notice
-                </span>
-                <button
-                  type="button"
-                  onClick={() => void copyValue(catalogSnippet, 'json', 'catalog JSON entry')}
-                  className="ref-btn-light inline-flex items-center gap-1 px-2 py-1 font-mono text-[10px] font-bold"
-                >
-                  {copied === 'json' ? <Check className="h-3 w-3 text-[#16a34a]" /> : <Copy className="h-3 w-3" />}
-                  <span>Copy catalog.json entry</span>
-                </button>
-              </div>
+              <span className="font-mono text-[11px] font-bold">
+                Live Network Announcement
+              </span>
               <p className="font-mono text-[11px] leading-relaxed text-[var(--ink-muted)]">
-                This entry is live immediately in your local community feed and shareable via
-                link/magnet. To list it globally for everyone, open a PR adding the JSON snippet to{' '}
-                <code>catalog.json</code> on GitHub.
+                This torrent is announced over WebRTC gossip to connected FTorrent peers and
+                appears live in the Community Feed — no central server or PR needed. Keep this
+                tab open so other peers can discover and join your swarm.
               </p>
             </div>
           )}
@@ -602,7 +593,7 @@ export default function SharePage() {
                   />
                 </div>
                 <p className="mt-2 font-mono text-[11px] leading-relaxed text-[var(--ink-soft)]">
-                  Listed in the community feed (newest first). Checked against GitHub{' '}
+                  Announced live to the Community Feed over WebRTC. Checked against GitHub{' '}
                   <code>blacklist.json</code> before listing.
                 </p>
               </button>
@@ -718,7 +709,7 @@ export default function SharePage() {
                   </>
                 ) : (
                   <span>
-                    {visibility === 'public' ? 'Check Blacklist & Publish' : 'Create Private Link'}
+                    {visibility === 'public' ? 'Check Blacklist & Announce' : 'Create Private Link'}
                   </span>
                 )}
               </button>
@@ -727,17 +718,19 @@ export default function SharePage() {
         </div>
       )}
 
-      <div className="text-center font-mono text-[11px] text-[var(--ink-muted)]">
-        Test blocked fixture hash{' '}
-        <span className="font-bold text-[var(--ink)]">
-          {truncateHash('000000000000000000000000000000000000dead', 8, 6)}
-        </span>{' '}
-        inside the{' '}
-        <Link href="/about#blacklist" className="font-bold text-[#2563eb] underline underline-offset-4">
-          Blacklist Inspector
-        </Link>
-        .
-      </div>
+      {SHOW_BLACKLIST_INSPECTOR && (
+        <div className="text-center font-mono text-[11px] text-[var(--ink-muted)]">
+          Test blocked fixture hash{' '}
+          <span className="font-bold text-[var(--ink)]">
+            {truncateHash('000000000000000000000000000000000000dead', 8, 6)}
+          </span>{' '}
+          inside the{' '}
+          <Link href="/about#blacklist" className="font-bold text-[#2563eb] underline underline-offset-4">
+            Blacklist Inspector
+          </Link>
+          .
+        </div>
+      )}
     </div>
   );
 }

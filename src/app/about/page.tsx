@@ -159,9 +159,9 @@ export default function AboutSystemPage() {
                 Save / Save All to Folder. Very large multi-GB torrents can hit browser memory caps.
               </li>
               <li>
-                • <strong>No central database:</strong> Public uploads are saved locally in your
-                browser and shareable via link/magnet. Global listings use GitHub PRs to{' '}
-                <code>catalog.json</code>.
+                • <strong>No central database:</strong> Public uploads are announced over WebRTC
+                gossip to connected FTorrent peers and synced live in the Community Feed — no
+                catalog server or PR needed. Listings exist only while FTorrent tabs are online.
               </li>
             </ul>
           </section>

@@ -44,7 +44,7 @@ const WORKFLOW_STEPS = [
   {
     step: '03',
     title: 'Check & Mode',
-    desc: 'Public listings are verified against the GitHub blacklist.json file. Private mode produces an unlisted #ft= share link.',
+    desc: 'Public listings are checked against blacklist.json and announced live to connected FTorrent peers. Private mode produces an unlisted #ft= share link.',
     bg: 'bg-[#a8e8c6]',
     tilt: '-rotate-[0.5deg]',
   },
@@ -255,8 +255,8 @@ export default function LandingPage() {
               </h2>
               <p className="max-w-lg text-sm leading-relaxed text-[var(--ink-soft)]">
                 Choose <strong>Public</strong> to check your infohash against the community{' '}
-                <code className="font-mono text-xs font-bold">blacklist.json</code> and publish to
-                the catalog feed. Choose <strong>Private</strong> to generate a self-contained{' '}
+                <code className="font-mono text-xs font-bold">blacklist.json</code> and announce
+                live to the peer-to-peer network feed. Choose <strong>Private</strong> to generate a self-contained{' '}
                 <code className="font-mono text-xs font-bold">#ft=</code> link where metadata stays
                 inside the URL fragment — never sent in HTTP request paths.
               </p>
@@ -269,7 +269,7 @@ export default function LandingPage() {
                     Public
                   </div>
                   <p className="text-[10px] leading-snug text-[var(--ink-soft)]">
-                    Listed newest-first after blacklist check. Export JSON for catalog PRs.
+                    Announced live to connected FTorrent peers after blacklist check.
                   </p>
                 </div>
                 <div className="border-[1.5px] border-[var(--ink)] bg-[#d6c8ff] p-3 shadow-[3px_3px_0px_#171717]">

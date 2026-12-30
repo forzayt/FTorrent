@@ -9,7 +9,7 @@ export type TorrentCategory =
   | 'dataset'
   | 'other';
 
-export type TorrentSource = 'catalog' | 'local' | 'github' | 'share-link';
+export type TorrentSource = 'network' | 'local' | 'share-link';
 
 export interface TorrentFileMeta {
   name: string;
@@ -31,7 +31,7 @@ export interface TorrentEntry {
   trackers: string[];
   magnetURI: string;
   hasLocalHandles?: boolean;
-  /** Note indicating approximate size for catalog entries before metadata arrives */
+  /** Note indicating approximate size before torrent metadata arrives */
   metadataPending?: boolean;
 }
 
@@ -141,9 +141,4 @@ export interface SharePayload {
   f: Array<[string, number]>; // [relativePath, size]
 }
 
-export interface CatalogDocument {
-  version: string;
-  updatedAt: string;
-  description?: string;
-  entries: TorrentEntry[];
-}
+

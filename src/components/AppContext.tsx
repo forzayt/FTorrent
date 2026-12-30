@@ -24,15 +24,21 @@ import { isFsAccessSupported, isWebRTCSupported, verifyHandlePermission, readDir
 import {
   deleteLocalHandles,
   deleteLocalPublicEntry,
+  deleteNetworkEntry,
   deletePrivateHistoryEntry,
-  fetchCommunityCatalog,
   getAllLocalHandles,
   getLocalPublicEntries,
+  getNetworkEntries,
   getPrivateHistoryEntries,
   saveLocalHandles,
+  saveNetworkEntries,
   savePrivateHistoryEntry,
   savePublicEntry,
 } from '@/lib/storage';
+import {
+  createGossipClient,
+  type GossipClient,
+} from '@/lib/network-gossip';
 import { scrapeSwarmStats } from '@/lib/tracker-scrape';
 import {
   pauseOrResumeTransfer,
@@ -48,11 +54,22 @@ export interface ToastItem {
   tone: 'success' | 'info' | 'warn' | 'error';
 }
 
+function mergeEntriesByHash(
+  current: TorrentEntry[],
+  incoming: TorrentEntry[]
+): TorrentEntry[] {
+  const map = new Map<string, TorrentEntry>();
+  for (const item of current) map.set(item.infohash.toLowerCase(), item);
+  for (const item of incoming) map.set(item.infohash.toLowerCase(), item);
+  return Array.from(map.values()).sort(
+    (a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)
+  );
+}
+
 interface AppContextValue {
-  // Catalog & feeds
+  // Network feed
   entries: TorrentEntry[];
-  catalogSource: 'github' | 'fallback' | 'loading';
-  catalogUrl: string;
+  networkPeers: number;
   privateHistory: TorrentEntry[];
   localHandles: SavedHandleRecord[];
   isLoadingFeed: boolean;
@@ -102,12 +119,11 @@ interface AppContextValue {
 const AppContext = createContext<AppContextValue | null>(null);
 
 export function AppProvider({ children }: { children: React.ReactNode }) {
-  const [catalogEntries, setCatalogEntries] = useState<TorrentEntry[]>([]);
+  const [networkEntries, setNetworkEntries] = useState<TorrentEntry[]>([]);
+  const [networkPeers, setNetworkPeers] = useState(0);
   const [localEntries, setLocalEntries] = useState<TorrentEntry[]>([]);
   const [privateHistory, setPrivateHistory] = useState<TorrentEntry[]>([]);
   const [localHandles, setLocalHandles] = useState<SavedHandleRecord[]>([]);
-  const [catalogSource, setCatalogSource] = useState<'github' | 'fallback' | 'loading'>('loading');
-  const [catalogUrl, setCatalogUrl] = useState('');
   const [isLoadingFeed, setIsLoadingFeed] = useState(true);
 
   const [blacklist, setBlacklist] = useState<BlacklistSnapshot | null>(null);
@@ -122,6 +138,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [caps, setCaps] = useState({ fsAccess: false, webrtc: true, ready: false });
 
   const scrapedOnceRef = useRef(false);
+  const blacklistRef = useRef<BlacklistSnapshot | null>(null);
+  const gossipRef = useRef<GossipClient | null>(null);
 
   const pushToast = useCallback((message: string, tone: ToastItem['tone'] = 'info') => {
     const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
@@ -195,23 +213,25 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const refreshFeed = useCallback(async () => {
     setIsLoadingFeed(true);
     try {
-      const [remoteCatalog, locals, privs, handles] = await Promise.all([
-        fetchCommunityCatalog(),
+      const [locals, privs, handles, cachedNetwork] = await Promise.all([
         getLocalPublicEntries(),
         getPrivateHistoryEntries(),
         getAllLocalHandles(),
+        getNetworkEntries(),
       ]);
-      setCatalogEntries(remoteCatalog.entries);
-      setCatalogSource(remoteCatalog.source);
-      setCatalogUrl(remoteCatalog.sourceUrl);
       setLocalEntries(locals);
       setPrivateHistory(privs.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)));
       setLocalHandles(handles.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)));
+      if (cachedNetwork.length > 0) {
+        setNetworkEntries((prev) => mergeEntriesByHash(prev, cachedNetwork));
+      }
 
-      const allHashes = [
-        ...remoteCatalog.entries.map((e) => e.infohash),
-        ...locals.map((e) => e.infohash),
-      ];
+      const allHashes = Array.from(
+        new Set([
+          ...cachedNetwork.map((e) => e.infohash),
+          ...locals.map((e) => e.infohash),
+        ])
+      );
       if (allHashes.length > 0) {
         void scrapeHashes(allHashes);
       }
@@ -229,7 +249,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setBlacklistUrl(getConfiguredBlacklistUrl());
 
     const cached = readCachedBlacklist();
-    if (cached) setBlacklist(cached);
+    if (cached) {
+      blacklistRef.current = cached;
+      setBlacklist(cached);
+    }
 
     const unsub = subscribeTransfers(setTransfers);
     void refreshBlacklist();
@@ -244,13 +267,71 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     };
   }, [refreshBlacklist, refreshFeed]);
 
-  // Merge catalog + local public entries (deduplicated by infohash, local overrides catalog, newest first)
+  useEffect(() => {
+    blacklistRef.current = blacklist;
+  }, [blacklist]);
+
+  // Join the live WebRTC gossip mesh for the community feed.
+  useEffect(() => {
+    let cancelled = false;
+    let client: GossipClient | null = null;
+
+    const boot = async () => {
+      const cached = await getNetworkEntries();
+      if (cancelled) return;
+
+      if (cached.length > 0) {
+        setNetworkEntries((prev) => mergeEntriesByHash(prev, cached));
+      }
+
+      client = createGossipClient({
+        initialEntries: cached,
+        acceptEntry: (entry) =>
+          !checkInfohashBlacklist(entry.infohash, blacklistRef.current),
+        onEntries: (fresh) => {
+          if (cancelled || fresh.length === 0) return;
+          setNetworkEntries((prev) => mergeEntriesByHash(prev, fresh));
+          void saveNetworkEntries(fresh);
+          void scrapeHashes(fresh.map((e) => e.infohash));
+          const first = fresh[0];
+          if (first) {
+            pushToast(
+              fresh.length > 1
+                ? `${fresh.length} new torrents synced from FTorrent peers`
+                : `New torrent from network: ${first.name}`,
+              'info'
+            );
+          }
+        },
+        onStatus: (status) => {
+          if (!cancelled) setNetworkPeers(status.peers);
+        },
+      });
+      gossipRef.current = client;
+      client.start();
+    };
+
+    void boot();
+
+    return () => {
+      cancelled = true;
+      gossipRef.current = null;
+      client?.stop();
+    };
+  }, [pushToast, scrapeHashes]);
+
+  // Merge network gossip entries + local public entries (deduplicated, local overrides, newest first)
   const entries = useMemo(() => {
     const handleSet = new Set(localHandles.map((h) => h.infohash.toLowerCase()));
     const map = new Map<string, TorrentEntry>();
-    for (const item of catalogEntries) {
+    for (const item of networkEntries) {
       const ih = item.infohash.toLowerCase();
-      map.set(ih, { ...item, infohash: ih, hasLocalHandles: handleSet.has(ih) });
+      map.set(ih, {
+        ...item,
+        infohash: ih,
+        source: 'network',
+        hasLocalHandles: handleSet.has(ih),
+      });
     }
     for (const item of localEntries) {
       const ih = item.infohash.toLowerCase();
@@ -259,7 +340,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return Array.from(map.values())
       .filter((item) => item.visibility === 'public')
       .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
-  }, [catalogEntries, localEntries, localHandles]);
+  }, [networkEntries, localEntries, localHandles]);
 
   const checkBlacklist = useCallback(
     (infohash: string) => checkInfohashBlacklist(infohash, blacklist),
@@ -277,7 +358,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       await savePublicEntry(entry);
       const locals = await getLocalPublicEntries();
       setLocalEntries(locals);
-      pushToast(`Published "${entry.name}" to your community feed`, 'success');
+      gossipRef.current?.publish(entry);
+      const peers = gossipRef.current?.getPeerCount() ?? 0;
+      pushToast(
+        peers > 0
+          ? `Announced "${entry.name}" to ${peers} FTorrent peer${peers === 1 ? '' : 's'}`
+          : `Published "${entry.name}" — waiting for FTorrent peers to sync`,
+        'success'
+      );
       return { ok: true as const };
     },
     [blacklist, pushToast, refreshBlacklist]
@@ -292,8 +380,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const removeLocalEntry = useCallback(
     async (infohash: string) => {
       await deleteLocalPublicEntry(infohash);
+      await deleteNetworkEntry(infohash);
       const locals = await getLocalPublicEntries();
       setLocalEntries(locals);
+      setNetworkEntries((prev) =>
+        prev.filter((e) => e.infohash.toLowerCase() !== infohash.toLowerCase())
+      );
       pushToast('Removed local entry from feed', 'info');
     },
     [pushToast]
@@ -435,8 +527,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const value: AppContextValue = {
     entries,
-    catalogSource,
-    catalogUrl,
+    networkPeers,
     privateHistory,
     localHandles,
     isLoadingFeed,
