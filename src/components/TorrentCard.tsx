@@ -6,7 +6,6 @@ import {
   ArrowUpRight,
   Check,
   Copy,
-  Download,
   HardDrive,
   HeartHandshake,
   Link2,
@@ -33,7 +32,7 @@ interface TorrentCardProps {
  * clean title, monospace file/size/seed/leech row, and tactile action bar.
  */
 export function TorrentCard({ entry, index, swarm, transfer }: TorrentCardProps) {
-  const { checkBlacklist, contributeSeeds, startDownload, pushToast, lowSeedThreshold } = useApp();
+  const { checkBlacklist, contributeSeeds, pushToast, lowSeedThreshold } = useApp();
   const [copiedField, setCopiedField] = useState<'hash' | 'link' | null>(null);
 
   const blacklistHit = checkBlacklist(entry.infohash);
@@ -226,17 +225,7 @@ export function TorrentCard({ entry, index, swarm, transfer }: TorrentCardProps)
 
       {/* Actions */}
       <div className="flex items-center gap-1.5 border-t-[1.5px] border-[var(--ink)] bg-[#faf9f5] px-4 py-2.5">
-        {isLowSeed && !isSeedingNow ? (
-          <button
-            type="button"
-            disabled={Boolean(blacklistHit)}
-            onClick={() => void contributeSeeds(entry)}
-            className="ref-btn-yellow flex flex-1 items-center justify-center gap-1.5 px-2.5 py-1.5 font-mono text-[11px] font-bold disabled:opacity-40"
-          >
-            <HeartHandshake className="h-3.5 w-3.5" />
-            <span>Contribute Seeds</span>
-          </button>
-        ) : isActive ? (
+        {isActive ? (
           <Link
             href="/transfers"
             className="ref-btn-neon flex flex-1 items-center justify-center gap-1.5 px-2.5 py-1.5 font-mono text-[11px] font-bold"
@@ -247,23 +236,14 @@ export function TorrentCard({ entry, index, swarm, transfer }: TorrentCardProps)
           <button
             type="button"
             disabled={Boolean(blacklistHit)}
-            onClick={() => void startDownload(entry)}
-            className="ref-btn-dark flex flex-1 items-center justify-center gap-1.5 px-2.5 py-1.5 font-mono text-[11px] font-bold disabled:opacity-40"
-          >
-            <Download className="h-3.5 w-3.5" />
-            <span>Download</span>
-          </button>
-        )}
-
-        {!isLowSeed && !isActive && !blacklistHit && (
-          <button
-            type="button"
             onClick={() => void contributeSeeds(entry)}
-            className="ref-btn-light flex h-[31px] w-[31px] shrink-0 items-center justify-center hover:bg-[#ffe478]"
-            title="Contribute Seeds (requires a granted save/seed folder)"
-            aria-label="Contribute Seeds"
+            className={`flex flex-1 items-center justify-center gap-1.5 px-2.5 py-1.5 font-mono text-[11px] font-bold disabled:opacity-40 ${
+              isLowSeed ? 'ref-btn-yellow' : 'ref-btn-dark'
+            }`}
+            title="Download to your save folder and seed automatically"
           >
             <HeartHandshake className="h-3.5 w-3.5" />
+            <span>{isLowSeed ? 'Contribute Seeds' : 'Contribute'}</span>
           </button>
         )}
 

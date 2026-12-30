@@ -8,7 +8,6 @@ import {
   ArrowLeft,
   Check,
   Copy,
-  Download,
   File as FileIcon,
   HardDrive,
   HeartHandshake,
@@ -31,10 +30,8 @@ import {
   formatSpeed,
   isValidInfohash,
 } from '@/lib/format';
-import { triggerBrowserDownload } from '@/lib/fs-access';
 import { buildMagnetURI, buildShareLink, parseMagnetURI, parseShareHash } from '@/lib/share-link';
 import { getEntryByInfohash } from '@/lib/storage';
-import { getLiveTorrentInstance } from '@/lib/webtorrent-client';
 import { useApp } from '@/components/AppContext';
 import { PieceBar } from '@/components/PieceBar';
 import { SeedHealthBadge, VisibilityBadge } from '@/components/StatusBadge';
@@ -52,7 +49,6 @@ function TorrentDetailInner() {
     transfers,
     scrapeHashes,
     checkBlacklist,
-    startDownload,
     contributeSeeds,
     togglePauseTransfer,
     stopTransfer,
@@ -63,7 +59,6 @@ function TorrentDetailInner() {
   const [entry, setEntry] = useState<TorrentEntry | null>(null);
   const [notFound, setNotFound] = useState(false);
   const [copied, setCopied] = useState<'hash' | 'magnet' | 'link' | null>(null);
-  const [savingAll, setSavingAll] = useState(false);
 
   const ihParam = (searchParams.get('ih') || '').trim().toLowerCase();
   const magnetParam = searchParams.get('m') || '';
@@ -177,44 +172,6 @@ function TorrentDetailInner() {
       setTimeout(() => setCopied(null), 1600);
     } catch {
       pushToast('Clipboard access blocked', 'warn');
-    }
-  };
-
-  const handleSaveFile = async (index: number) => {
-    if (!entry) return;
-    const live = getLiveTorrentInstance(entry.infohash);
-    const file = live?.files[index];
-    if (!file) {
-      pushToast('File data is not ready yet', 'warn');
-      return;
-    }
-
-    try {
-      const blob = await file.blob();
-      triggerBrowserDownload(blob, file.name);
-      pushToast(`Browser download started for ${file.name}`, 'success');
-    } catch (err) {
-      pushToast(err instanceof Error ? err.message : 'Failed to download file', 'error');
-    }
-  };
-
-  const handleDownloadAll = async () => {
-    if (!entry) return;
-    const live = getLiveTorrentInstance(entry.infohash);
-    if (!live || live.files.length === 0) return;
-
-    try {
-      setSavingAll(true);
-      for (const f of live.files) {
-        const blob = await f.blob();
-        triggerBrowserDownload(blob, f.name);
-        await new Promise((resolve) => setTimeout(resolve, 200));
-      }
-      pushToast(`Browser downloads started for ${live.files.length} file(s)`, 'success');
-    } catch (err) {
-      pushToast(err instanceof Error ? err.message : 'Download failed', 'error');
-    } finally {
-      setSavingAll(false);
     }
   };
 
@@ -339,31 +296,20 @@ function TorrentDetailInner() {
       <section className="ref-card-dark space-y-5 p-6">
         <div className="flex flex-wrap items-center gap-2.5">
           {!transfer ? (
-            <>
-              <button
-                type="button"
-                disabled={Boolean(blacklistHit)}
-                onClick={() => void startDownload(entry)}
-                className="inline-flex items-center gap-2 border-[1.5px] border-[#39ff88] bg-[#39ff88] px-4 py-2 font-mono text-xs font-bold uppercase text-[#06140c] transition hover:bg-[#5cff9d] disabled:opacity-40"
-              >
-                <Download className="h-4 w-4" />
-                <span>Download (WebRTC)</span>
-              </button>
-
-              <button
-                type="button"
-                disabled={Boolean(blacklistHit)}
-                onClick={() => void contributeSeeds(entry)}
-                className={`inline-flex items-center gap-2 border-[1.5px] px-4 py-2 font-mono text-xs font-bold uppercase transition disabled:opacity-40 ${
-                  isLowSeed
-                    ? 'border-[#f6cc36] bg-[#f6cc36] text-[#171717] hover:bg-[#ffe066]'
-                    : 'border-[#f6cc36] bg-transparent text-[#f6cc36] hover:bg-[#f6cc36] hover:text-[#171717]'
-                }`}
-              >
-                <HeartHandshake className="h-4 w-4" />
-                <span>Contribute Seeds</span>
-              </button>
-            </>
+            <button
+              type="button"
+              disabled={Boolean(blacklistHit)}
+              onClick={() => void contributeSeeds(entry)}
+              className={`inline-flex items-center gap-2 border-[1.5px] px-4 py-2 font-mono text-xs font-bold uppercase transition disabled:opacity-40 ${
+                isLowSeed
+                  ? 'border-[#f6cc36] bg-[#f6cc36] text-[#171717] hover:bg-[#ffe066]'
+                  : 'border-[#39ff88] bg-[#39ff88] text-[#06140c] hover:bg-[#5cff9d]'
+              }`}
+              title="Download to your save folder and seed automatically"
+            >
+              <HeartHandshake className="h-4 w-4" />
+              <span>{isLowSeed ? 'Contribute Seeds' : 'Contribute'}</span>
+            </button>
           ) : (
             <>
               <button
@@ -383,15 +329,10 @@ function TorrentDetailInner() {
                 <span>Stop &amp; Drop</span>
               </button>
               {transfer.done && (
-                <button
-                  type="button"
-                  disabled={savingAll}
-                  onClick={() => void handleDownloadAll()}
-                  className="inline-flex items-center gap-1.5 border border-[#39ff88] bg-[#39ff88] px-3.5 py-2 font-mono text-xs font-bold text-[#06140c]"
-                >
-                  <Download className="h-3.5 w-3.5" />
-                  <span>{savingAll ? 'Downloading…' : 'Download All'}</span>
-                </button>
+                <span className="inline-flex items-center gap-1.5 border border-[#39ff88] bg-[#39ff88]/15 px-3.5 py-2 font-mono text-xs font-bold text-[#39ff88]">
+                  <Check className="h-3.5 w-3.5" />
+                  <span>Saved &amp; Seeding</span>
+                </span>
               )}
             </>
           )}
@@ -495,8 +436,7 @@ function TorrentDetailInner() {
 
           {displayFiles.length === 0 ? (
             <p className="border-[1.5px] border-dashed border-[var(--ink)]/40 bg-[#faf9f5] px-3 py-6 text-center font-mono text-xs text-[var(--ink-muted)]">
-              Metadata not loaded yet. Click Download or Contribute Seeds to fetch file details from
-              WebRTC peers.
+              Metadata not loaded yet. Click Contribute to fetch file details from WebRTC peers.
             </p>
           ) : (
             <div className="divide-y divide-[var(--paper-line)] border-[1.5px] border-[var(--ink)] bg-[#faf9f5]">
@@ -511,15 +451,6 @@ function TorrentDetailInner() {
                   </div>
                   <div className="flex shrink-0 items-center gap-3">
                     <span className="text-[var(--ink-muted)]">{formatBytes(f.size)}</span>
-                    {transfer?.ready && (
-                      <button
-                        type="button"
-                        onClick={() => void handleSaveFile(idx)}
-                        className="ref-btn-yellow px-2 py-0.5 text-[10px] font-bold"
-                      >
-                        Save
-                      </button>
-                    )}
                   </div>
                 </div>
               ))}

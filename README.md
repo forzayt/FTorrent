@@ -10,7 +10,7 @@
   - **Private:** Unlisted — never added to the public feed. Generates a self-contained share link encoding metadata inside the `#ft=...` URL hash fragment (never sent in HTTP request paths).
 - **P2P Community Feed Gossip:** Open tabs join a shared WebRTC room via the WSS trackers (signaling only) and exchange TorrentEntry announcements peer-to-peer. New uploads propagate automatically across connected peers and cache in IndexedDB.
 - **Live WebSocket Tracker Scraping:** Queries WebRTC-compatible `wss://` trackers directly from the browser for real seed/leech counts (`—` when unreachable — no fabricated metrics).
-- **Contribute Seeds:** One-click flow on low-seed torrents that fetches missing pieces over WebRTC and automatically seeds them while the tab remains open. A granted local save/seed folder is required first; memory-only contribution is disabled and prompts for folder permission instead.
+- **Contribute & Auto-Seed:** Downloads and contributions fetch pieces over WebRTC, auto-save completed files under `<infohash>/` in your granted save/seed folder, and keep seeding while the tab remains open. A granted local save/seed folder is required first; memory-only transfers are disabled and prompt for folder permission instead.
 - **Community `blacklist.json` Moderation:** Fetches `blacklist.json` from GitHub with configurable custom URL, offline fallback, and an interactive inspector/tester on `/about#blacklist`.
 - **Static Export (`output: 'export'`):** No custom backend or database required. Deployable to GitHub Pages, Cloudflare Pages, Netlify, or Vercel.
 
@@ -51,5 +51,5 @@ npm run build
 
 - **WebRTC-only swarms:** Browsers cannot open raw TCP/UDP sockets; peers must be WebRTC-capable (`wss://` trackers).
 - **Tab-lifetime seeding:** Closing or suspending the tab stops active seeding until reopened and re-authorized.
-- **Browser downloads:** Completed downloads trigger your browser's standard download flow, so the browser handles saving to your preferred folder. P2P pieces still pass through browser memory while transferring, so very large torrents can hit memory caps. The granted save/seed folder is used for contributions, seeding, and local file management under `<infohash>/`.
+- **Local save folder:** Every download requires a granted local save/seed folder; completed files auto-save under `<infohash>/` and the torrent keeps seeding automatically while the tab stays open. P2P pieces still pass through browser memory while transferring, so very large torrents can hit memory caps. The same folder is used for contributions, seeding, and local file management.
 - **No central backend:** Public torrents you create are announced over WebRTC gossip to connected FTorrent peers and appear live in the Community Feed; listings only spread while FTorrent tabs are online, and there is no catalog server or database.

@@ -128,12 +128,7 @@ function snapshotTorrent(t: WebTorrentTorrent): ActiveTransferSnapshot {
   } else if (t.paused) {
     state = 'paused';
   } else if (t.done || intent === 'seed') {
-    if (t.done && intent === 'download') {
-      // Downloads are download-only; never report them as seeding.
-      state = 'done';
-    } else {
-      state = t.ready || t.done ? 'seeding' : 'metadata';
-    }
+    state = t.ready || t.done ? 'seeding' : 'metadata';
   } else if (!t.ready) {
     state = t.numPeers > 0 ? 'metadata' : 'connecting';
   } else {

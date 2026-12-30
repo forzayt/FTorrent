@@ -155,16 +155,16 @@ export default function AboutSystemPage() {
                 Closing or suspending it stops seeding until reopened and re-authorized.
               </li>
               <li>
-                • <strong>Folder-gated contributions:</strong> Contributing seeds requires a
-                chosen and granted local save/seed folder. Memory-only contribution is disabled;
-                attempting it prompts you to pick and grant a folder first.
+                • <strong>Folder-gated downloads &amp; seeding:</strong> Every download and seed
+                contribution requires a chosen and granted local save/seed folder. Memory-only
+                transfers are disabled; attempting one prompts you to pick and grant a folder
+                first.
               </li>
               <li>
-                • <strong>Memory &amp; downloads:</strong> Completed downloads use your
-                browser&apos;s standard download flow and save wherever your browser is configured
-                to save files. Pieces still stream through browser memory, so very large multi-GB
-                torrents can hit browser memory caps. The granted save/seed folder is used for
-                contributions and local file management under <code>&lt;infohash&gt;/</code>.
+                • <strong>Auto-save &amp; seeding:</strong> Completed downloads are saved
+                automatically under <code>&lt;infohash&gt;/</code> in your granted folder and keep
+                seeding while the tab stays open. Pieces still pass through browser memory, so very
+                large multi-GB torrents can hit browser memory caps.
               </li>
               <li>
                 • <strong>No central database:</strong> Public uploads are announced over WebRTC

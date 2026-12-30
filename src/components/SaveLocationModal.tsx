@@ -118,9 +118,9 @@ export function SaveLocationModal({
             while folder access is granted.
           </li>
           <li>
-            • Memory-only contribution is disabled for safety and consistency — a granted folder
-            is required before contributing seeds. Normal downloads use your browser&apos;s
-            standard download flow.
+            • Downloads, contributions, and seeding all use this folder. Completed torrents are
+            saved under <code className="font-bold text-[var(--ink)]">&lt;infohash&gt;/</code> and
+            keep seeding automatically while the tab stays open.
           </li>
           <li>
             • Default folder suggestion:{' '}
@@ -181,7 +181,7 @@ export function SaveLocationModal({
             className="ref-btn-light mt-3 flex w-full items-center justify-center gap-2 px-4 py-2 text-center font-mono text-[11px] font-bold uppercase"
           >
             <ArrowLeft className="h-3.5 w-3.5 shrink-0" />
-            <span>I&apos;m here to download — not planning to seed or contribute</span>
+            <span>Back to Home</span>
           </Link>
         )}
 
@@ -212,24 +212,25 @@ export function SaveLocationPromptHost() {
   const target = saveLocationPrompt.entryName
     ? `"${saveLocationPrompt.entryName}"`
     : 'This torrent';
+  const actionLabel =
+    saveLocationPrompt.action === 'download' ? 'downloaded' : 'contributed';
 
   return (
     <SaveLocationModal
       open
       eyebrow="Local storage permission"
       title="Choose your FTorrent folder"
-      badgeLabel="Required to contribute"
+      badgeLabel="Required"
       dismissible
       onDismiss={dismissSaveLocationPrompt}
       intro={
         <>
-          <strong className="text-[var(--ink)]">{target}</strong> cannot be contributed yet.
-          Contributing seeds requires a local save/seed folder first so torrent pieces and
-          completed files stay inside the folder you granted. Memory-only contribution is
-          disabled for safety and consistency.
+          <strong className="text-[var(--ink)]">{target}</strong> cannot be {actionLabel} yet.
+          A local save/seed folder is required first so torrent pieces and completed files stay
+          inside the folder you granted and can seed automatically after completion.
         </>
       }
-      footerNote="Contribution stays blocked until a folder is selected and write permission is granted. You can start the contribution again after granting access."
+      footerNote={`This action stays blocked until a folder is selected and write permission is granted. You can start it again after granting access.`}
     />
   );
 }

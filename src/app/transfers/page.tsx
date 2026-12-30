@@ -6,7 +6,6 @@ import {
   AlertTriangle,
   Check,
   Copy,
-  Download,
   HardDrive,
   HeartHandshake,
   Lock,
@@ -17,9 +16,7 @@ import {
   Upload,
 } from 'lucide-react';
 import { formatBytes, formatEta, formatRatio, formatRelativeTime, formatSpeed, truncateHash } from '@/lib/format';
-import { triggerBrowserDownload } from '@/lib/fs-access';
 import { buildShareLink } from '@/lib/share-link';
-import { getLiveTorrentInstance } from '@/lib/webtorrent-client';
 import { useApp } from '@/components/AppContext';
 import { PieceBar } from '@/components/PieceBar';
 
@@ -43,22 +40,6 @@ export default function TransfersPage() {
   const totalUp = transfers.reduce((a, t) => a + t.uploadSpeed, 0);
   const totalPeers = transfers.reduce((a, t) => a + t.numPeers, 0);
   const seedingCount = transfers.filter((t) => t.state === 'seeding').length;
-
-  const handleSaveCompleted = async (infohash: string) => {
-    const live = getLiveTorrentInstance(infohash);
-    if (!live || live.files.length === 0) return;
-
-    try {
-      for (const f of live.files) {
-        const blob = await f.blob();
-        triggerBrowserDownload(blob, f.name);
-        await new Promise((resolve) => setTimeout(resolve, 200));
-      }
-      pushToast(`Browser downloads started for ${live.files.length} file(s)`, 'success');
-    } catch (err) {
-      pushToast(err instanceof Error ? err.message : 'Browser download failed', 'error');
-    }
-  };
 
   const handleResume = async (infohash: string) => {
     const record = localHandles.find((h) => h.infohash.toLowerCase() === infohash.toLowerCase());
@@ -127,8 +108,9 @@ export default function TransfersPage() {
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
           <span>
             Browser P2P limitation: closing or reloading this tab stops active WebRTC seeding.
-            Completed downloads trigger your browser&apos;s standard download flow and can be
-            saved to any folder you choose in the browser.
+            Completed downloads are auto-saved to your granted save/seed folder under{' '}
+            <code className="font-bold">&lt;infohash&gt;/</code> and keep seeding automatically
+            while this tab stays open.
           </span>
         </div>
       )}
@@ -141,8 +123,8 @@ export default function TransfersPage() {
           <div className="ref-card-static px-6 py-10 text-center">
             <p className="font-display text-xl font-bold">No active downloads or seeds in this tab</p>
             <p className="mt-1 font-mono text-xs text-[var(--ink-muted)]">
-              Start a download, grant a save/seed folder in Console → Settings and contribute
-              seeds on a low-seed torrent, or share a local folder.
+              Grant a save/seed folder in Console → Settings, then contribute from the Community
+              Feed to download, auto-save, and seed in one flow — or share a local folder.
             </p>
           </div>
         ) : (
@@ -175,16 +157,6 @@ export default function TransfersPage() {
                   </div>
 
                   <div className="flex items-center gap-1.5">
-                    {t.done && (
-                      <button
-                        type="button"
-                        onClick={() => void handleSaveCompleted(t.infohash)}
-                        className="inline-flex items-center gap-1 border border-[#39ff88] bg-[#39ff88] px-2.5 py-1 font-mono text-[11px] font-bold text-[#06140c]"
-                      >
-                        <Download className="h-3.5 w-3.5" />
-                        <span>Download</span>
-                      </button>
-                    )}
                     <button
                       type="button"
                       onClick={() => togglePauseTransfer(t.infohash)}

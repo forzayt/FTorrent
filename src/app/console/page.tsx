@@ -1811,8 +1811,8 @@ export default function ConsolePage() {
                 </div>
                 {transfers.length === 0 ? (
                   <p className="border-[1.5px] border-dashed border-[var(--ink)]/30 bg-[#faf9f5] px-4 py-6 text-center font-mono text-[11px] text-[var(--ink-muted)]">
-                    No active swarms in this tab. Start a download or contribute seeds from the
-                    Community Feed to see live peers here.
+                    No active swarms in this tab. Contribute from the Community Feed to download,
+                    auto-save, and seed and see live peers here.
                   </p>
                 ) : (
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -1859,10 +1859,10 @@ export default function ConsolePage() {
                     <div>
                       <div className="font-mono text-xs font-bold">Default Save &amp; Seed Location</div>
                       <div className="mt-0.5 font-mono text-[10px] text-[var(--ink-muted)]">
-                        Local folder for seeding, contributing, and managing files under{' '}
-                        <code className="font-bold text-[var(--ink)]">&lt;infohash&gt;/</code>.
-                        Normal downloads use your browser&apos;s default download flow. Suggested
-                        name: {DEFAULT_SAVE_LOCATION_NAME}.
+                        Local folder for downloading, seeding, contributing, and managing files
+                        under <code className="font-bold text-[var(--ink)]">&lt;infohash&gt;/</code>.
+                        Every download requires this folder and keeps seeding automatically once
+                        complete. Suggested name: {DEFAULT_SAVE_LOCATION_NAME}.
                       </div>
                     </div>
                   </div>
