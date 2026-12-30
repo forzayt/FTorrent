@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import {
   Activity,
@@ -30,6 +30,7 @@ import {
   Wifi,
 } from 'lucide-react';
 import { useApp } from '@/components/AppContext';
+import TransfersPage from '@/app/transfers/page';
 import { DEFAULT_SAVE_LOCATION_NAME, REQUIRE_SAVE_LOCATION } from '@/lib/constants';
 
 type ConsoleTab = 'overview' | 'transfers' | 'files' | 'network' | 'settings';
@@ -161,6 +162,7 @@ function statusStyle(status: string) {
 
 export default function ConsolePage() {
   const {
+    transfers,
     saveLocation,
     saveLocationGranted,
     saveLocationLoading,
@@ -171,6 +173,20 @@ export default function ConsolePage() {
   } = useApp();
   const [tab, setTab] = useState<ConsoleTab>('overview');
   const [query, setQuery] = useState('');
+
+  // Allow deep-linking to a console section, e.g. /console?tab=transfers
+  useEffect(() => {
+    const requested = new URLSearchParams(window.location.search).get('tab');
+    if (
+      requested === 'overview' ||
+      requested === 'transfers' ||
+      requested === 'files' ||
+      requested === 'network' ||
+      requested === 'settings'
+    ) {
+      setTab(requested);
+    }
+  }, []);
 
   const needsSaveLocation =
     REQUIRE_SAVE_LOCATION &&
@@ -226,6 +242,12 @@ export default function ConsolePage() {
               {NAV.map((item) => {
                 const Icon = item.icon;
                 const active = tab === item.id;
+                const count =
+                  item.id === 'transfers'
+                    ? transfers.length > 0
+                      ? String(transfers.length)
+                      : undefined
+                    : item.count;
                 return (
                   <button
                     key={item.id}
@@ -239,13 +261,13 @@ export default function ConsolePage() {
                   >
                     <Icon className="h-3.5 w-3.5 shrink-0" />
                     <span>{item.label}</span>
-                    {item.count && (
+                    {count && (
                       <span
                         className={`ml-auto px-1 text-[9px] font-bold ${
                           active ? 'bg-[#39ff88] text-[var(--ink)]' : 'bg-[#f1efe6] text-[var(--ink-muted)]'
                         }`}
                       >
-                        {item.count}
+                        {count}
                       </span>
                     )}
                   </button>
@@ -541,89 +563,7 @@ export default function ConsolePage() {
             </>
           )}
 
-          {tab === 'transfers' && (
-            <section className="space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <h2 className="font-display text-3xl font-bold">TRANSFERS</h2>
-                  <p className="font-mono text-[11px] text-[var(--ink-muted)]">
-                    Manage active downloads, uploads, and seeding tasks.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  className="ref-btn-dark inline-flex items-center gap-1.5 px-3 py-1.5 font-mono text-[11px] font-bold uppercase"
-                >
-                  <Plus className="h-3.5 w-3.5" />
-                  New Transfer
-                </button>
-              </div>
-
-              <div className="flex flex-wrap gap-1.5">
-                {['ALL (4)', 'DOWNLOADING (1)', 'SEEDING (2)', 'PAUSED (1)'].map((filter, i) => (
-                  <span
-                    key={filter}
-                    className={`ref-folder-tab border-[1.5px] border-[var(--ink)] px-3 py-1 pr-5 font-mono text-[10px] font-bold tracking-wider ${
-                      i === 0 ? 'bg-[var(--ink)] text-[#ffe478]' : 'bg-white text-[var(--ink)]'
-                    }`}
-                  >
-                    {filter}
-                  </span>
-                ))}
-              </div>
-
-              <div className="space-y-4">
-                {TRANSFERS.map((t) => (
-                  <div key={t.name} className="ref-card-static space-y-3 p-4">
-                    <div className="flex flex-wrap items-start justify-between gap-3">
-                      <div className="min-w-0">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span
-                            className={`border border-[var(--ink)] px-2 py-0.5 font-mono text-[9px] font-bold uppercase ${statusStyle(
-                              t.status
-                            )}`}
-                          >
-                            {t.status}
-                          </span>
-                          <span className="font-mono text-[10px] text-[var(--ink-muted)]">{t.hash}</span>
-                        </div>
-                        <div className="mt-1 truncate font-display text-2xl font-bold">{t.name}</div>
-                      </div>
-                      <div className="flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          className="flex h-8 w-8 items-center justify-center border-[1.5px] border-[var(--ink)] bg-white hover:bg-[var(--paper-alt)]"
-                          aria-label={`Pause ${t.name}`}
-                        >
-                          {t.status === 'paused' ? <Play className="h-3.5 w-3.5" /> : <Pause className="h-3.5 w-3.5" />}
-                        </button>
-                        <button
-                          type="button"
-                          className="flex h-8 w-8 items-center justify-center border-[1.5px] border-[var(--ink)] bg-white hover:bg-[#ffb3c1]"
-                          aria-label={`Stop ${t.name}`}
-                        >
-                          <Square className="h-3.5 w-3.5" />
-                        </button>
-                      </div>
-                    </div>
-
-                    <div className="h-3 overflow-hidden border-[1.5px] border-[var(--ink)] bg-white">
-                      <div className={`h-full ${t.accent}`} style={{ width: `${t.progress}%` }} />
-                    </div>
-
-                    <div className="flex flex-wrap justify-between gap-2 font-mono text-[10px] text-[var(--ink-muted)]">
-                      <span>
-                        {t.progress}% · {t.size}
-                      </span>
-                      <span>
-                        {t.speed} · {t.peers} peers
-                      </span>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </section>
-          )}
+          {tab === 'transfers' && <TransfersPage />}
 
           {tab === 'files' && (
             <section className="space-y-4">
@@ -987,7 +927,7 @@ export default function ConsolePage() {
           <div className="flex flex-wrap items-center justify-between gap-2 border-t-[1.5px] border-dashed border-[var(--ink)]/25 pt-4 font-mono text-[10px] text-[var(--ink-muted)]">
             <span className="inline-flex items-center gap-1.5">
               <CheckCircle2 className="h-3.5 w-3.5 text-[#16a34a]" />
-              Local save folder is live; transfers, files, and network stats are sample preview data.
+              Transfers and local save folder are live; files, network stats, and overview cards are sample preview data.
             </span>
             <Link href="/swarm" className="font-bold text-[var(--ink)] underline underline-offset-2 hover:text-[#2563eb]">
               Go to Swarm →

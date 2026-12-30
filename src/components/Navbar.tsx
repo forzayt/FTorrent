@@ -4,7 +4,6 @@ import React, { useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
-  Activity,
   Cpu,
   Home,
   LayoutDashboard,
@@ -36,12 +35,6 @@ export function Navbar() {
   const navItems = [
     { href: '/', label: 'HOME', icon: Home },
     { href: '/swarm', label: 'SWARM', icon: Radio },
-    {
-      href: '/transfers',
-      label: 'TRANSFERS',
-      icon: Activity,
-      badge: activeCount > 0 ? String(activeCount) : undefined,
-    },
     { href: '/about', label: 'SYSTEM', icon: Cpu },
   ];
 
@@ -99,7 +92,7 @@ export function Navbar() {
         <div className="flex items-center gap-2.5">
           {seedingCount > 0 && (
             <Link
-              href="/transfers"
+              href="/console?tab=transfers"
               className="hidden items-center gap-1.5 border-[1.5px] border-[var(--ink)] bg-[#a8e8c6] px-2 py-0.5 font-mono text-[10px] font-bold text-[var(--ink)] sm:flex"
             >
               <span className="h-1.5 w-1.5 rounded-full bg-[#16a34a] animate-pulse-dot" />
