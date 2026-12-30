@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
   Activity,
@@ -12,35 +12,59 @@ import {
   Cpu,
   Download,
   FolderOpen,
+  FolderPlus,
   Gauge,
   HardDrive,
   LayoutDashboard,
   Lock,
   Network,
   Pause,
+  Pencil,
   Play,
+  Plus,
   Radio,
   Search,
   Settings,
   ShieldCheck,
   Square,
   Terminal,
+  Trash2,
   Users,
   Wifi,
+  X,
 } from 'lucide-react';
 import { useApp } from '@/components/AppContext';
 import TransfersPage from '@/app/transfers/page';
 import { DEFAULT_SAVE_LOCATION_NAME, REQUIRE_SAVE_LOCATION } from '@/lib/constants';
+import {
+  deleteMyFile,
+  deleteMyFolder,
+  getAllMyFiles,
+  getAllMyFolders,
+  saveMyFile,
+  saveMyFolder,
+} from '@/lib/storage';
+import { formatBytes } from '@/lib/format';
+import type {
+  MyFileRecord,
+  MyFileStatus,
+  MyFolderRecord,
+  TorrentVisibility,
+} from '@/types/torrent';
 
-type ConsoleTab = 'overview' | 'transfers' | 'files' | 'network' | 'settings';
+type ConsoleTab = 'overview' | 'transfers' | 'files' | 'folders' | 'network' | 'settings';
 
 const NAV: Array<{ id: ConsoleTab; label: string; icon: React.ComponentType<{ className?: string }>; count?: string }> = [
   { id: 'overview', label: 'OVERVIEW', icon: LayoutDashboard },
   { id: 'transfers', label: 'TRANSFERS', icon: Activity, count: '3' },
-  { id: 'files', label: 'MY FILES', icon: FolderOpen, count: '12' },
+  { id: 'files', label: 'MY FILES', icon: HardDrive },
+  { id: 'folders', label: 'MY FOLDER', icon: FolderOpen },
   { id: 'network', label: 'NETWORK', icon: Network },
   { id: 'settings', label: 'SETTINGS', icon: Settings },
 ];
+
+const FILE_TYPES = ['ARCHIVE', 'AUDIO', 'VIDEO', 'SOFTWARE', 'DOCUMENTS', 'DATASET', 'OTHER'];
+const FILE_STATUSES: MyFileStatus[] = ['Seeding', 'Idle', 'Active'];
 
 const STATS = [
   {
@@ -116,14 +140,53 @@ const TRANSFERS = [
   },
 ];
 
-const FILES = [
-  { name: 'design-assets-pack.zip', size: '864 MB', type: 'ARCHIVE', visibility: 'Public', seeded: '2h 14m', status: 'Seeding' },
-  { name: 'open-source-docs.tar', size: '212 MB', type: 'SOFTWARE', visibility: 'Public', seeded: '48m', status: 'Seeding' },
-  { name: 'vacation-photos.zip', size: '1.3 GB', type: 'ARCHIVE', visibility: 'Private', seeded: 'never', status: 'Idle' },
-  { name: 'mix-tape-vol4.mp3', size: '84 MB', type: 'AUDIO', visibility: 'Public', seeded: '5h 02m', status: 'Seeding' },
-  { name: 'linux-distro-2026.iso', size: '2.4 GB', type: 'SOFTWARE', visibility: '—', seeded: 'downloading', status: 'Active' },
-  { name: 'sysadmin-notes.pdf', size: '4.2 MB', type: 'OTHER', visibility: 'Private', seeded: '12m', status: 'Idle' },
-];
+function inferFileType(name: string): string {
+  const ext = name.split('.').pop()?.toLowerCase() || '';
+  if (['zip', 'rar', '7z', 'tar', 'gz', 'bz2', 'xz'].includes(ext)) return 'ARCHIVE';
+  if (['mp3', 'wav', 'flac', 'ogg', 'm4a', 'aac'].includes(ext)) return 'AUDIO';
+  if (['mp4', 'mkv', 'avi', 'mov', 'webm', 'mpg'].includes(ext)) return 'VIDEO';
+  if (['pdf', 'doc', 'docx', 'txt', 'md', 'epub', 'rtf'].includes(ext)) return 'DOCUMENTS';
+  if (['csv', 'json', 'xml', 'parquet', 'tsv'].includes(ext)) return 'DATASET';
+  if (['exe', 'dmg', 'iso', 'msi', 'apk', 'deb', 'rpm', 'pkg', 'appimage'].includes(ext)) return 'SOFTWARE';
+  return 'OTHER';
+}
+
+function makeLibraryId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return `id-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+}
+
+interface FileFormState {
+  name: string;
+  sizeMB: string;
+  type: string;
+  visibility: TorrentVisibility;
+  status: MyFileStatus;
+  folderId: string;
+}
+
+interface FolderFormState {
+  name: string;
+  description: string;
+  visibility: TorrentVisibility;
+}
+
+const EMPTY_FILE_FORM: FileFormState = {
+  name: '',
+  sizeMB: '',
+  type: 'OTHER',
+  visibility: 'public',
+  status: 'Idle',
+  folderId: '',
+};
+
+const EMPTY_FOLDER_FORM: FolderFormState = {
+  name: '',
+  description: '',
+  visibility: 'public',
+};
 
 const ACTIVITY_LOG = [
   { time: '12:41:08', text: 'Peer connected via WebRTC · 4e5f6a7b', tone: 'text-[#16a34a]' },
@@ -169,9 +232,47 @@ export default function ConsolePage() {
     regrantSaveLocation,
     clearSaveLocation,
     caps,
+    pushToast,
   } = useApp();
   const [tab, setTab] = useState<ConsoleTab>('overview');
   const [query, setQuery] = useState('');
+
+  // Local library (MY FILES + MY FOLDER) persisted in IndexedDB
+  const [myFiles, setMyFiles] = useState<MyFileRecord[]>([]);
+  const [myFolders, setMyFolders] = useState<MyFolderRecord[]>([]);
+  const [libraryLoading, setLibraryLoading] = useState(true);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const [fileModalOpen, setFileModalOpen] = useState(false);
+  const [editingFileId, setEditingFileId] = useState<string | null>(null);
+  const [fileForm, setFileForm] = useState<FileFormState>(EMPTY_FILE_FORM);
+
+  const [folderModalOpen, setFolderModalOpen] = useState(false);
+  const [editingFolderId, setEditingFolderId] = useState<string | null>(null);
+  const [folderForm, setFolderForm] = useState<FolderFormState>(EMPTY_FOLDER_FORM);
+
+  const sortFiles = (items: MyFileRecord[]) =>
+    [...items].sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
+  const sortFolders = (items: MyFolderRecord[]) =>
+    [...items].sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
+
+  useEffect(() => {
+    let cancelled = false;
+    const load = async () => {
+      try {
+        const [files, folders] = await Promise.all([getAllMyFiles(), getAllMyFolders()]);
+        if (cancelled) return;
+        setMyFiles(sortFiles(files));
+        setMyFolders(sortFolders(folders));
+      } finally {
+        if (!cancelled) setLibraryLoading(false);
+      }
+    };
+    void load();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // Allow deep-linking to a console section, e.g. /console?tab=transfers
   useEffect(() => {
@@ -180,6 +281,7 @@ export default function ConsolePage() {
       requested === 'overview' ||
       requested === 'transfers' ||
       requested === 'files' ||
+      requested === 'folders' ||
       requested === 'network' ||
       requested === 'settings'
     ) {
@@ -192,11 +294,199 @@ export default function ConsolePage() {
     !saveLocationLoading &&
     (!saveLocation || !saveLocationGranted);
 
-  const filteredFiles = FILES.filter((f) => {
+  const filteredFiles = myFiles.filter((f) => {
     const q = query.trim().toLowerCase();
     if (!q) return true;
-    return f.name.toLowerCase().includes(q) || f.type.toLowerCase().includes(q);
+    const folderName = myFolders.find((folder) => folder.id === f.folderId)?.name || '';
+    return (
+      f.name.toLowerCase().includes(q) ||
+      f.type.toLowerCase().includes(q) ||
+      folderName.toLowerCase().includes(q)
+    );
   });
+
+  const folderNameById = (id?: string | null) =>
+    id ? myFolders.find((folder) => folder.id === id)?.name || '—' : '—';
+
+  // --- MY FILES CRUD ---
+  const openNewFileModal = () => {
+    setEditingFileId(null);
+    setFileForm(EMPTY_FILE_FORM);
+    setFileModalOpen(true);
+  };
+
+  const openEditFileModal = (file: MyFileRecord) => {
+    setEditingFileId(file.id);
+    setFileForm({
+      name: file.name,
+      sizeMB: file.size > 0 ? (file.size / (1024 * 1024)).toFixed(2).replace(/\.?0+$/, '') : '',
+      type: file.type,
+      visibility: file.visibility,
+      status: file.status,
+      folderId: file.folderId || '',
+    });
+    setFileModalOpen(true);
+  };
+
+  const submitFileForm = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const name = fileForm.name.trim();
+    if (!name) {
+      pushToast('File name is required', 'warn');
+      return;
+    }
+    const sizeMB = Number.parseFloat(fileForm.sizeMB);
+    const size = Number.isFinite(sizeMB) && sizeMB > 0 ? Math.round(sizeMB * 1024 * 1024) : 0;
+    const now = new Date().toISOString();
+
+    if (editingFileId) {
+      const existing = myFiles.find((f) => f.id === editingFileId);
+      if (!existing) return;
+      const updated: MyFileRecord = {
+        ...existing,
+        name,
+        size,
+        type: fileForm.type,
+        visibility: fileForm.visibility,
+        status: fileForm.status,
+        folderId: fileForm.folderId || null,
+        updatedAt: now,
+      };
+      await saveMyFile(updated);
+      setMyFiles((prev) => sortFiles(prev.map((f) => (f.id === updated.id ? updated : f))));
+      pushToast(`Updated "${name}"`, 'success');
+    } else {
+      const created: MyFileRecord = {
+        id: makeLibraryId(),
+        name,
+        size,
+        type: fileForm.type,
+        visibility: fileForm.visibility,
+        status: fileForm.status,
+        folderId: fileForm.folderId || null,
+        createdAt: now,
+        updatedAt: now,
+      };
+      await saveMyFile(created);
+      setMyFiles((prev) => sortFiles([...prev, created]));
+      pushToast(`Added "${name}" to My Files`, 'success');
+    }
+    setFileModalOpen(false);
+    setEditingFileId(null);
+  };
+
+  const handleDeleteFile = async (file: MyFileRecord) => {
+    if (!window.confirm(`Remove "${file.name}" from My Files?`)) return;
+    await deleteMyFile(file.id);
+    setMyFiles((prev) => prev.filter((f) => f.id !== file.id));
+    pushToast(`Removed "${file.name}"`, 'info');
+  };
+
+  const handlePickFiles = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const picks = Array.from(e.target.files || []);
+    e.target.value = '';
+    if (picks.length === 0) return;
+    const now = new Date().toISOString();
+    const created = picks.map<MyFileRecord>((file) => ({
+      id: makeLibraryId(),
+      name: file.name,
+      size: file.size,
+      type: inferFileType(file.name),
+      visibility: 'public',
+      status: 'Idle',
+      folderId: null,
+      createdAt: now,
+      updatedAt: now,
+    }));
+    for (const record of created) {
+      await saveMyFile(record);
+    }
+    setMyFiles((prev) => sortFiles([...prev, ...created]));
+    pushToast(
+      created.length === 1
+        ? `Added "${created[0].name}" to My Files`
+        : `Added ${created.length} files to My Files`,
+      'success'
+    );
+  };
+
+  // --- MY FOLDER CRUD ---
+  const openNewFolderModal = () => {
+    setEditingFolderId(null);
+    setFolderForm(EMPTY_FOLDER_FORM);
+    setFolderModalOpen(true);
+  };
+
+  const openEditFolderModal = (folder: MyFolderRecord) => {
+    setEditingFolderId(folder.id);
+    setFolderForm({
+      name: folder.name,
+      description: folder.description || '',
+      visibility: folder.visibility,
+    });
+    setFolderModalOpen(true);
+  };
+
+  const submitFolderForm = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const name = folderForm.name.trim();
+    if (!name) {
+      pushToast('Folder name is required', 'warn');
+      return;
+    }
+    const now = new Date().toISOString();
+    const description = folderForm.description.trim() || undefined;
+
+    if (editingFolderId) {
+      const existing = myFolders.find((f) => f.id === editingFolderId);
+      if (!existing) return;
+      const updated: MyFolderRecord = {
+        ...existing,
+        name,
+        description,
+        visibility: folderForm.visibility,
+        updatedAt: now,
+      };
+      await saveMyFolder(updated);
+      setMyFolders((prev) => sortFolders(prev.map((f) => (f.id === updated.id ? updated : f))));
+      pushToast(`Updated folder "${name}"`, 'success');
+    } else {
+      const created: MyFolderRecord = {
+        id: makeLibraryId(),
+        name,
+        description,
+        visibility: folderForm.visibility,
+        createdAt: now,
+        updatedAt: now,
+      };
+      await saveMyFolder(created);
+      setMyFolders((prev) => sortFolders([...prev, created]));
+      pushToast(`Created folder "${name}"`, 'success');
+    }
+    setFolderModalOpen(false);
+    setEditingFolderId(null);
+  };
+
+  const handleDeleteFolder = async (folder: MyFolderRecord) => {
+    const assigned = myFiles.filter((f) => f.folderId === folder.id);
+    const message =
+      assigned.length > 0
+        ? `Delete folder "${folder.name}"? ${assigned.length} file(s) will be moved to Unfiled.`
+        : `Delete folder "${folder.name}"?`;
+    if (!window.confirm(message)) return;
+    for (const file of assigned) {
+      const updated: MyFileRecord = {
+        ...file,
+        folderId: null,
+        updatedAt: new Date().toISOString(),
+      };
+      await saveMyFile(updated);
+      setMyFiles((prev) => prev.map((f) => (f.id === updated.id ? updated : f)));
+    }
+    await deleteMyFolder(folder.id);
+    setMyFolders((prev) => prev.filter((f) => f.id !== folder.id));
+    pushToast(`Deleted folder "${folder.name}"`, 'info');
+  };
 
   return (
     <div className="space-y-6">
@@ -247,7 +537,15 @@ export default function ConsolePage() {
                     ? transfers.length > 0
                       ? String(transfers.length)
                       : undefined
-                    : item.count;
+                    : item.id === 'files'
+                      ? myFiles.length > 0
+                        ? String(myFiles.length)
+                        : undefined
+                      : item.id === 'folders'
+                        ? myFolders.length > 0
+                          ? String(myFolders.length)
+                          : undefined
+                        : item.count;
                 return (
                   <button
                     key={item.id}
@@ -533,16 +831,35 @@ export default function ConsolePage() {
                 <div>
                   <h2 className="font-display text-3xl font-bold">MY FILES</h2>
                   <p className="font-mono text-[11px] text-[var(--ink-muted)]">
-                    Local files linked to your console. Bytes stay on your disk.
+                    Local file library for your console. Metadata is saved in IndexedDB — bytes
+                    stay on your disk.
                   </p>
                 </div>
-                <button
-                  type="button"
-                  className="ref-btn-yellow inline-flex items-center gap-1.5 px-3 py-1.5 font-mono text-[11px] font-bold uppercase"
-                >
-                  <FolderOpen className="h-3.5 w-3.5" />
-                  Add Files
-                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    multiple
+                    onChange={(e) => void handlePickFiles(e)}
+                    className="hidden"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    className="ref-btn-yellow inline-flex items-center gap-1.5 px-3 py-1.5 font-mono text-[11px] font-bold uppercase"
+                  >
+                    <FolderOpen className="h-3.5 w-3.5" />
+                    <span>Add Files</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={openNewFileModal}
+                    className="ref-btn-dark inline-flex items-center gap-1.5 px-3 py-1.5 font-mono text-[11px] font-bold uppercase"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    <span>New Entry</span>
+                  </button>
+                </div>
               </div>
 
               <div className="relative">
@@ -551,36 +868,45 @@ export default function ConsolePage() {
                   type="search"
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
-                  placeholder="Search your files by name or type…"
+                  placeholder="Search your files by name, type, or folder…"
                   className="w-full border-[1.5px] border-[var(--ink)] bg-white py-2 pl-9 pr-3 font-mono text-xs shadow-[2px_2px_0px_#171717] placeholder:text-[var(--ink-muted)] focus:outline-none"
                 />
               </div>
 
               <div className="ref-card-static overflow-x-auto">
-                <table className="w-full min-w-[620px] border-collapse text-left font-mono text-[11px]">
+                <table className="w-full min-w-[760px] border-collapse text-left font-mono text-[11px]">
                   <thead>
                     <tr className="border-b-[1.5px] border-[var(--ink)] bg-[#fff6cf] text-[10px] uppercase tracking-wider">
                       <th className="px-4 py-2.5 font-bold">File</th>
+                      <th className="px-3 py-2.5 font-bold">Folder</th>
                       <th className="px-3 py-2.5 font-bold">Size</th>
                       <th className="px-3 py-2.5 font-bold">Visibility</th>
-                      <th className="px-3 py-2.5 font-bold">Seeded For</th>
                       <th className="px-3 py-2.5 font-bold">Status</th>
+                      <th className="px-3 py-2.5 text-right font-bold">Actions</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {filteredFiles.length === 0 ? (
+                    {libraryLoading ? (
                       <tr>
-                        <td colSpan={5} className="px-4 py-8 text-center text-[var(--ink-muted)]">
-                          No files match “{query}”.
+                        <td colSpan={6} className="px-4 py-8 text-center text-[var(--ink-muted)]">
+                          Loading library…
+                        </td>
+                      </tr>
+                    ) : filteredFiles.length === 0 ? (
+                      <tr>
+                        <td colSpan={6} className="px-4 py-8 text-center text-[var(--ink-muted)]">
+                          {myFiles.length === 0
+                            ? 'No files yet. Click “Add Files” to index local files or “New Entry” to add one manually.'
+                            : `No files match “${query}”.`}
                         </td>
                       </tr>
                     ) : (
                       filteredFiles.map((file) => (
-                        <tr key={file.name} className="border-b border-[var(--paper-line)] last:border-b-0">
+                        <tr key={file.id} className="border-b border-[var(--paper-line)] last:border-b-0">
                           <td className="px-4 py-3">
                             <div className="flex items-center gap-2">
                               <span className="flex h-6 w-6 shrink-0 items-center justify-center border border-[var(--ink)] bg-[#f1efe6]">
-                                {file.visibility === 'Private' ? (
+                                {file.visibility === 'private' ? (
                                   <Lock className="h-3 w-3" />
                                 ) : (
                                   <HardDrive className="h-3 w-3" />
@@ -592,17 +918,19 @@ export default function ConsolePage() {
                               </div>
                             </div>
                           </td>
-                          <td className="px-3 py-3 text-[var(--ink-soft)]">{file.size}</td>
+                          <td className="px-3 py-3 text-[var(--ink-soft)]">
+                            {folderNameById(file.folderId)}
+                          </td>
+                          <td className="px-3 py-3 text-[var(--ink-soft)]">{formatBytes(file.size)}</td>
                           <td className="px-3 py-3">
                             <span
                               className={`border border-[var(--ink)] px-1.5 py-0.5 text-[9px] font-bold uppercase ${
-                                file.visibility === 'Private' ? 'bg-[#d6c8ff]' : 'bg-[#a8e8c6]'
+                                file.visibility === 'private' ? 'bg-[#d6c8ff]' : 'bg-[#a8e8c6]'
                               }`}
                             >
                               {file.visibility}
                             </span>
                           </td>
-                          <td className="px-3 py-3 text-[var(--ink-soft)]">{file.seeded}</td>
                           <td className="px-3 py-3">
                             <span
                               className={`border border-[var(--ink)] px-1.5 py-0.5 text-[9px] font-bold uppercase ${statusStyle(
@@ -612,12 +940,193 @@ export default function ConsolePage() {
                               {file.status}
                             </span>
                           </td>
+                          <td className="px-3 py-3">
+                            <div className="flex items-center justify-end gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => openEditFileModal(file)}
+                                className="inline-flex items-center gap-1 border-[1.5px] border-[var(--ink)] bg-white px-2 py-1 text-[10px] font-bold hover:bg-[#fff6cf]"
+                                aria-label={`Edit ${file.name}`}
+                              >
+                                <Pencil className="h-3 w-3" />
+                                <span>Edit</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => void handleDeleteFile(file)}
+                                className="inline-flex items-center gap-1 border-[1.5px] border-[var(--ink)] bg-white px-2 py-1 text-[10px] font-bold hover:bg-[#ffb3c1]"
+                                aria-label={`Delete ${file.name}`}
+                              >
+                                <Trash2 className="h-3 w-3" />
+                                <span>Delete</span>
+                              </button>
+                            </div>
+                          </td>
                         </tr>
                       ))
                     )}
                   </tbody>
                 </table>
               </div>
+            </section>
+          )}
+
+          {tab === 'folders' && (
+            <section className="space-y-4">
+              <div className="flex flex-wrap items-end justify-between gap-3">
+                <div>
+                  <h2 className="font-display text-3xl font-bold">MY FOLDER</h2>
+                  <p className="font-mono text-[11px] text-[var(--ink-muted)]">
+                    Organize your local library into folders and manage your save/seed location.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={openNewFolderModal}
+                  className="ref-btn-yellow inline-flex items-center gap-1.5 px-3 py-1.5 font-mono text-[11px] font-bold uppercase"
+                >
+                  <FolderPlus className="h-3.5 w-3.5" />
+                  <span>New Folder</span>
+                </button>
+              </div>
+
+              {/* Live local save/seed directory */}
+              <div className="ref-card-static space-y-3 p-4">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="flex items-start gap-3">
+                    <span className="flex h-8 w-8 shrink-0 items-center justify-center border-[1.5px] border-[var(--ink)] bg-[#ffe478]">
+                      <FolderOpen className="h-4 w-4" />
+                    </span>
+                    <div>
+                      <div className="font-mono text-xs font-bold">Local Save &amp; Seed Location</div>
+                      <div className="mt-0.5 font-mono text-[10px] text-[var(--ink-muted)]">
+                        Browser folder handle used for saving torrents and reading/writing pieces.
+                      </div>
+                    </div>
+                  </div>
+                  <span
+                    className={`border-[1.5px] border-[var(--ink)] px-2 py-0.5 font-mono text-[10px] font-bold uppercase shadow-[2px_2px_0px_#171717] ${
+                      saveLocation && saveLocationGranted ? 'bg-[#a8e8c6]' : 'bg-[#ffb3c1]'
+                    }`}
+                  >
+                    {saveLocationLoading
+                      ? 'checking'
+                      : saveLocation && saveLocationGranted
+                        ? 'granted'
+                        : saveLocation
+                          ? 'permission needed'
+                          : 'not selected'}
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="inline-flex items-center gap-2 border-[1.5px] border-[var(--ink)] bg-[#faf9f5] px-3 py-1.5 font-mono text-[11px] font-bold">
+                    <HardDrive className="h-3.5 w-3.5" />
+                    {saveLocation ? saveLocation.name : `No folder selected (suggested: ${DEFAULT_SAVE_LOCATION_NAME})`}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void (saveLocation && !saveLocationGranted
+                        ? regrantSaveLocation()
+                        : chooseSaveLocation())
+                    }
+                    className="ref-btn-dark inline-flex items-center gap-1.5 px-3 py-1.5 font-mono text-[10px] font-bold uppercase"
+                  >
+                    <FolderOpen className="h-3.5 w-3.5" />
+                    <span>
+                      {saveLocation
+                        ? saveLocationGranted
+                          ? 'Change Folder'
+                          : 'Re-grant Access'
+                        : 'Choose Folder'}
+                    </span>
+                  </button>
+                  {saveLocation && (
+                    <button
+                      type="button"
+                      onClick={() => void clearSaveLocation()}
+                      className="ref-btn-light inline-flex items-center gap-1.5 px-3 py-1.5 font-mono text-[10px] font-bold uppercase"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      <span>Clear</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {libraryLoading ? (
+                <div className="ref-card-static px-6 py-10 text-center font-mono text-xs text-[var(--ink-muted)]">
+                  Loading folders…
+                </div>
+              ) : myFolders.length === 0 ? (
+                <div className="ref-card-static px-6 py-10 text-center">
+                  <p className="font-display text-xl font-bold">No folders yet</p>
+                  <p className="mt-1 font-mono text-xs text-[var(--ink-muted)]">
+                    Create a folder to group files in your local library. Folders are metadata and
+                    can be renamed, edited, or deleted anytime.
+                  </p>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  {myFolders.map((folder) => {
+                    const count = myFiles.filter((f) => f.folderId === folder.id).length;
+                    return (
+                      <div key={folder.id} className="ref-card-static space-y-3 p-4">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="flex min-w-0 items-start gap-2">
+                            <span className="flex h-8 w-8 shrink-0 items-center justify-center border-[1.5px] border-[var(--ink)] bg-[#a4d4f7]">
+                              <FolderOpen className="h-4 w-4" />
+                            </span>
+                            <div className="min-w-0">
+                              <div className="truncate font-display text-xl font-bold">
+                                {folder.name}
+                              </div>
+                              <div className="font-mono text-[10px] text-[var(--ink-muted)]">
+                                {count} file{count === 1 ? '' : 's'} ·{' '}
+                                {new Date(folder.updatedAt).toLocaleDateString()}
+                              </div>
+                            </div>
+                          </div>
+                          <span
+                            className={`shrink-0 border border-[var(--ink)] px-1.5 py-0.5 font-mono text-[9px] font-bold uppercase ${
+                              folder.visibility === 'private' ? 'bg-[#d6c8ff]' : 'bg-[#a8e8c6]'
+                            }`}
+                          >
+                            {folder.visibility}
+                          </span>
+                        </div>
+                        {folder.description ? (
+                          <p className="font-mono text-[10px] leading-relaxed text-[var(--ink-soft)]">
+                            {folder.description}
+                          </p>
+                        ) : (
+                          <p className="font-mono text-[10px] italic text-[var(--ink-muted)]">
+                            No description
+                          </p>
+                        )}
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => openEditFolderModal(folder)}
+                            className="inline-flex items-center gap-1 border-[1.5px] border-[var(--ink)] bg-white px-2 py-1 font-mono text-[10px] font-bold hover:bg-[#fff6cf]"
+                          >
+                            <Pencil className="h-3 w-3" />
+                            <span>Edit</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void handleDeleteFolder(folder)}
+                            className="inline-flex items-center gap-1 border-[1.5px] border-[var(--ink)] bg-white px-2 py-1 font-mono text-[10px] font-bold hover:bg-[#ffb3c1]"
+                          >
+                            <Trash2 className="h-3 w-3" />
+                            <span>Delete</span>
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </section>
           )}
 
@@ -889,7 +1398,7 @@ export default function ConsolePage() {
           <div className="flex flex-wrap items-center justify-between gap-2 border-t-[1.5px] border-dashed border-[var(--ink)]/25 pt-4 font-mono text-[10px] text-[var(--ink-muted)]">
             <span className="inline-flex items-center gap-1.5">
               <CheckCircle2 className="h-3.5 w-3.5 text-[#16a34a]" />
-              Transfers and local save folder are live; files, network stats, and overview cards are sample preview data.
+              Transfers, My Files, My Folder, and local save folder are live; network stats and overview cards are sample preview data.
             </span>
             <Link href="/swarm" className="font-bold text-[var(--ink)] underline underline-offset-2 hover:text-[#2563eb]">
               Go to Swarm →
@@ -897,6 +1406,238 @@ export default function ConsolePage() {
           </div>
         </div>
       </div>
+
+      {/* MY FILES create/edit modal */}
+      {fileModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-[#171717]/55 p-4 backdrop-blur-md"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="file-modal-title"
+        >
+          <form
+            onSubmit={(e) => void submitFileForm(e)}
+            className="my-auto w-full max-w-md space-y-4 border-[1.5px] border-[var(--ink)] bg-white p-5 shadow-[6px_6px_0px_#171717]"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <div className="font-mono text-[9px] font-bold uppercase tracking-widest text-[var(--ink-muted)]">
+                  My Files
+                </div>
+                <h2 id="file-modal-title" className="font-display text-2xl font-bold">
+                  {editingFileId ? 'Edit File' : 'New File Entry'}
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setFileModalOpen(false)}
+                className="flex h-8 w-8 items-center justify-center border-[1.5px] border-[var(--ink)] bg-white hover:bg-[#ffb3c1]"
+                aria-label="Close"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <label className="block font-mono text-[10px] font-bold uppercase tracking-wider">
+              File Name
+              <input
+                type="text"
+                required
+                value={fileForm.name}
+                onChange={(e) => setFileForm((f) => ({ ...f, name: e.target.value }))}
+                placeholder="example.zip"
+                className="mt-1 w-full border-[1.5px] border-[var(--ink)] bg-white px-2.5 py-1.5 font-mono text-xs font-normal normal-case focus:outline-none"
+              />
+            </label>
+
+            <div className="grid grid-cols-2 gap-3">
+              <label className="block font-mono text-[10px] font-bold uppercase tracking-wider">
+                Size (MB)
+                <input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  value={fileForm.sizeMB}
+                  onChange={(e) => setFileForm((f) => ({ ...f, sizeMB: e.target.value }))}
+                  placeholder="0"
+                  className="mt-1 w-full border-[1.5px] border-[var(--ink)] bg-white px-2.5 py-1.5 font-mono text-xs font-normal focus:outline-none"
+                />
+              </label>
+              <label className="block font-mono text-[10px] font-bold uppercase tracking-wider">
+                Type
+                <select
+                  value={fileForm.type}
+                  onChange={(e) => setFileForm((f) => ({ ...f, type: e.target.value }))}
+                  className="mt-1 w-full border-[1.5px] border-[var(--ink)] bg-white px-2.5 py-1.5 font-mono text-xs font-normal focus:outline-none"
+                >
+                  {FILE_TYPES.map((type) => (
+                    <option key={type} value={type}>
+                      {type}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <label className="block font-mono text-[10px] font-bold uppercase tracking-wider">
+                Visibility
+                <select
+                  value={fileForm.visibility}
+                  onChange={(e) =>
+                    setFileForm((f) => ({
+                      ...f,
+                      visibility: e.target.value as TorrentVisibility,
+                    }))
+                  }
+                  className="mt-1 w-full border-[1.5px] border-[var(--ink)] bg-white px-2.5 py-1.5 font-mono text-xs font-normal focus:outline-none"
+                >
+                  <option value="public">Public</option>
+                  <option value="private">Private</option>
+                </select>
+              </label>
+              <label className="block font-mono text-[10px] font-bold uppercase tracking-wider">
+                Status
+                <select
+                  value={fileForm.status}
+                  onChange={(e) =>
+                    setFileForm((f) => ({ ...f, status: e.target.value as MyFileStatus }))
+                  }
+                  className="mt-1 w-full border-[1.5px] border-[var(--ink)] bg-white px-2.5 py-1.5 font-mono text-xs font-normal focus:outline-none"
+                >
+                  {FILE_STATUSES.map((status) => (
+                    <option key={status} value={status}>
+                      {status}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+
+            <label className="block font-mono text-[10px] font-bold uppercase tracking-wider">
+              Folder
+              <select
+                value={fileForm.folderId}
+                onChange={(e) => setFileForm((f) => ({ ...f, folderId: e.target.value }))}
+                className="mt-1 w-full border-[1.5px] border-[var(--ink)] bg-white px-2.5 py-1.5 font-mono text-xs font-normal focus:outline-none"
+              >
+                <option value="">Unfiled</option>
+                {myFolders.map((folder) => (
+                  <option key={folder.id} value={folder.id}>
+                    {folder.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <div className="flex flex-wrap justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setFileModalOpen(false)}
+                className="ref-btn-light px-3 py-1.5 font-mono text-[11px] font-bold uppercase"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="ref-btn-dark px-4 py-1.5 font-mono text-[11px] font-bold uppercase"
+              >
+                {editingFileId ? 'Save Changes' : 'Add File'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* MY FOLDER create/edit modal */}
+      {folderModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-[#171717]/55 p-4 backdrop-blur-md"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="folder-modal-title"
+        >
+          <form
+            onSubmit={(e) => void submitFolderForm(e)}
+            className="my-auto w-full max-w-md space-y-4 border-[1.5px] border-[var(--ink)] bg-white p-5 shadow-[6px_6px_0px_#171717]"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <div className="font-mono text-[9px] font-bold uppercase tracking-widest text-[var(--ink-muted)]">
+                  My Folder
+                </div>
+                <h2 id="folder-modal-title" className="font-display text-2xl font-bold">
+                  {editingFolderId ? 'Edit Folder' : 'New Folder'}
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setFolderModalOpen(false)}
+                className="flex h-8 w-8 items-center justify-center border-[1.5px] border-[var(--ink)] bg-white hover:bg-[#ffb3c1]"
+                aria-label="Close"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <label className="block font-mono text-[10px] font-bold uppercase tracking-wider">
+              Folder Name
+              <input
+                type="text"
+                required
+                value={folderForm.name}
+                onChange={(e) => setFolderForm((f) => ({ ...f, name: e.target.value }))}
+                placeholder="e.g. Linux ISOs"
+                className="mt-1 w-full border-[1.5px] border-[var(--ink)] bg-white px-2.5 py-1.5 font-mono text-xs font-normal normal-case focus:outline-none"
+              />
+            </label>
+
+            <label className="block font-mono text-[10px] font-bold uppercase tracking-wider">
+              Description
+              <textarea
+                rows={3}
+                value={folderForm.description}
+                onChange={(e) => setFolderForm((f) => ({ ...f, description: e.target.value }))}
+                placeholder="Optional notes about this folder"
+                className="mt-1 w-full resize-none border-[1.5px] border-[var(--ink)] bg-white px-2.5 py-1.5 font-mono text-xs font-normal normal-case focus:outline-none"
+              />
+            </label>
+
+            <label className="block font-mono text-[10px] font-bold uppercase tracking-wider">
+              Visibility
+              <select
+                value={folderForm.visibility}
+                onChange={(e) =>
+                  setFolderForm((f) => ({
+                    ...f,
+                    visibility: e.target.value as TorrentVisibility,
+                  }))
+                }
+                className="mt-1 w-full border-[1.5px] border-[var(--ink)] bg-white px-2.5 py-1.5 font-mono text-xs font-normal focus:outline-none"
+              >
+                <option value="public">Public</option>
+                <option value="private">Private</option>
+              </select>
+            </label>
+
+            <div className="flex flex-wrap justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setFolderModalOpen(false)}
+                className="ref-btn-light px-3 py-1.5 font-mono text-[11px] font-bold uppercase"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="ref-btn-dark px-4 py-1.5 font-mono text-[11px] font-bold uppercase"
+              >
+                {editingFolderId ? 'Save Changes' : 'Create Folder'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
 
       {/* Save location permission modal — blurred backdrop, required until a folder is granted */}
       {needsSaveLocation && (

@@ -134,6 +134,29 @@ export interface SavedSaveLocation {
   grantedAt: string;
 }
 
+export type MyFileStatus = 'Seeding' | 'Idle' | 'Active';
+
+export interface MyFileRecord {
+  id: string;
+  name: string;
+  size: number;
+  type: string;
+  visibility: TorrentVisibility;
+  status: MyFileStatus;
+  folderId?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface MyFolderRecord {
+  id: string;
+  name: string;
+  description?: string;
+  visibility: TorrentVisibility;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface SharePayload {
   v: 1;
   ih: string;

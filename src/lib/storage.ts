@@ -1,5 +1,11 @@
 import { openDB, type IDBPDatabase } from 'idb';
-import type { SavedHandleRecord, SavedSaveLocation, TorrentEntry } from '@/types/torrent';
+import type {
+  MyFileRecord,
+  MyFolderRecord,
+  SavedHandleRecord,
+  SavedSaveLocation,
+  TorrentEntry,
+} from '@/types/torrent';
 
 const SAVE_LOCATION_KEY = 'default';
 
@@ -20,6 +26,14 @@ interface FTorrentDB {
     key: string;
     value: SavedSaveLocation;
   };
+  my_files: {
+    key: string;
+    value: MyFileRecord;
+  };
+  my_folders: {
+    key: string;
+    value: MyFolderRecord;
+  };
   private_history: {
     key: string;
     value: TorrentEntry;
@@ -31,7 +45,7 @@ let dbPromise: Promise<IDBPDatabase<FTorrentDB>> | null = null;
 function getDB(): Promise<IDBPDatabase<FTorrentDB>> | null {
   if (typeof window === 'undefined' || typeof indexedDB === 'undefined') return null;
   if (!dbPromise) {
-    dbPromise = openDB<FTorrentDB>('ftorrent-db', 3, {
+    dbPromise = openDB<FTorrentDB>('ftorrent-db', 4, {
       upgrade(db) {
         if (!db.objectStoreNames.contains('handles')) {
           db.createObjectStore('handles', { keyPath: 'infohash' });
@@ -44,6 +58,12 @@ function getDB(): Promise<IDBPDatabase<FTorrentDB>> | null {
         }
         if (!db.objectStoreNames.contains('save_location')) {
           db.createObjectStore('save_location');
+        }
+        if (!db.objectStoreNames.contains('my_files')) {
+          db.createObjectStore('my_files', { keyPath: 'id' });
+        }
+        if (!db.objectStoreNames.contains('my_folders')) {
+          db.createObjectStore('my_folders', { keyPath: 'id' });
         }
         if (!db.objectStoreNames.contains('private_history')) {
           db.createObjectStore('private_history', { keyPath: 'infohash' });
@@ -165,6 +185,50 @@ export async function deleteSavedSaveLocation(): Promise<void> {
   if (!dbp) return;
   const db = await dbp;
   await db.delete('save_location', SAVE_LOCATION_KEY);
+}
+
+// --- Console MY FILES / MY FOLDER (local metadata library) ---
+
+export async function getAllMyFiles(): Promise<MyFileRecord[]> {
+  const dbp = getDB();
+  if (!dbp) return [];
+  const db = await dbp;
+  return db.getAll('my_files');
+}
+
+export async function saveMyFile(record: MyFileRecord): Promise<void> {
+  const dbp = getDB();
+  if (!dbp) return;
+  const db = await dbp;
+  await db.put('my_files', record);
+}
+
+export async function deleteMyFile(id: string): Promise<void> {
+  const dbp = getDB();
+  if (!dbp) return;
+  const db = await dbp;
+  await db.delete('my_files', id);
+}
+
+export async function getAllMyFolders(): Promise<MyFolderRecord[]> {
+  const dbp = getDB();
+  if (!dbp) return [];
+  const db = await dbp;
+  return db.getAll('my_folders');
+}
+
+export async function saveMyFolder(record: MyFolderRecord): Promise<void> {
+  const dbp = getDB();
+  if (!dbp) return;
+  const db = await dbp;
+  await db.put('my_folders', record);
+}
+
+export async function deleteMyFolder(id: string): Promise<void> {
+  const dbp = getDB();
+  if (!dbp) return;
+  const db = await dbp;
+  await db.delete('my_folders', id);
 }
 
 export async function savePrivateHistoryEntry(entry: TorrentEntry): Promise<void> {
