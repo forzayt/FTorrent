@@ -5,10 +5,12 @@ import Link from 'next/link';
 import {
   Activity,
   ArrowDownToLine,
+  ArrowLeft,
   ArrowUpToLine,
   Bell,
   CheckCircle2,
   Cpu,
+  Eye,
   FolderOpen,
   Gauge,
   HardDrive,
@@ -1783,9 +1785,17 @@ export default function ConsolePage() {
               )}
             </div>
 
+            <Link
+              href="/"
+              className="ref-btn-light mt-3 flex w-full items-center justify-center gap-2 px-4 py-2 text-center font-mono text-[11px] font-bold uppercase"
+            >
+              <ArrowLeft className="h-3.5 w-3.5 shrink-0" />
+              <span>I&apos;m here to download — not planning to seed or contribute</span>
+            </Link>
+
             <p className="mt-3 font-mono text-[10px] text-[var(--ink-muted)]">
               The console stays locked behind this prompt until a folder is selected and
-              permission is granted.
+              permission is granted. Choosing the option above returns you to the home page.
             </p>
           </div>
         </div>
