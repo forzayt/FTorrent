@@ -36,6 +36,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '@/components/AppContext';
 import { SaveLocationModal } from '@/components/SaveLocationModal';
+import { SaveFolderManager } from '@/components/SaveFolderManager';
 import TransfersPage from '@/app/transfers/page';
 import {
   CATEGORY_LABELS,
@@ -880,6 +881,15 @@ export default function ConsolePage() {
                 </button>
               )}
             </div>
+            {saveLocation && saveLocationGranted && (
+              <button
+                type="button"
+                onClick={() => setTab('settings')}
+                className="ref-btn-light w-full px-2 py-1 font-mono text-[10px] font-bold hover:bg-[#a4d4f7]"
+              >
+                Manage Files Inside →
+              </button>
+            )}
           </div>
 
           {/* Node snapshot mini card */}
@@ -1674,6 +1684,8 @@ export default function ConsolePage() {
                     </button>
                   )}
                 </div>
+
+                <SaveFolderManager />
               </div>
 
               <div className="ref-card-static divide-y divide-[var(--paper-line)]">
