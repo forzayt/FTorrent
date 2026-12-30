@@ -1,5 +1,7 @@
 import { openDB, type IDBPDatabase } from 'idb';
-import type { SavedHandleRecord, TorrentEntry } from '@/types/torrent';
+import type { SavedHandleRecord, SavedSaveLocation, TorrentEntry } from '@/types/torrent';
+
+const SAVE_LOCATION_KEY = 'default';
 
 interface FTorrentDB {
   handles: {
@@ -14,6 +16,10 @@ interface FTorrentDB {
     key: string;
     value: TorrentEntry;
   };
+  save_location: {
+    key: string;
+    value: SavedSaveLocation;
+  };
   private_history: {
     key: string;
     value: TorrentEntry;
@@ -25,7 +31,7 @@ let dbPromise: Promise<IDBPDatabase<FTorrentDB>> | null = null;
 function getDB(): Promise<IDBPDatabase<FTorrentDB>> | null {
   if (typeof window === 'undefined' || typeof indexedDB === 'undefined') return null;
   if (!dbPromise) {
-    dbPromise = openDB<FTorrentDB>('ftorrent-db', 2, {
+    dbPromise = openDB<FTorrentDB>('ftorrent-db', 3, {
       upgrade(db) {
         if (!db.objectStoreNames.contains('handles')) {
           db.createObjectStore('handles', { keyPath: 'infohash' });
@@ -35,6 +41,9 @@ function getDB(): Promise<IDBPDatabase<FTorrentDB>> | null {
         }
         if (!db.objectStoreNames.contains('network_catalog')) {
           db.createObjectStore('network_catalog', { keyPath: 'infohash' });
+        }
+        if (!db.objectStoreNames.contains('save_location')) {
+          db.createObjectStore('save_location');
         }
         if (!db.objectStoreNames.contains('private_history')) {
           db.createObjectStore('private_history', { keyPath: 'infohash' });
@@ -135,6 +144,27 @@ export async function deleteNetworkEntry(infohash: string): Promise<void> {
   if (!dbp) return;
   const db = await dbp;
   await db.delete('network_catalog', infohash.toLowerCase());
+}
+
+export async function saveSavedSaveLocation(record: SavedSaveLocation): Promise<void> {
+  const dbp = getDB();
+  if (!dbp) return;
+  const db = await dbp;
+  await db.put('save_location', record, SAVE_LOCATION_KEY);
+}
+
+export async function getSavedSaveLocation(): Promise<SavedSaveLocation | null> {
+  const dbp = getDB();
+  if (!dbp) return null;
+  const db = await dbp;
+  return (await db.get('save_location', SAVE_LOCATION_KEY)) || null;
+}
+
+export async function deleteSavedSaveLocation(): Promise<void> {
+  const dbp = getDB();
+  if (!dbp) return;
+  const db = await dbp;
+  await db.delete('save_location', SAVE_LOCATION_KEY);
 }
 
 export async function savePrivateHistoryEntry(entry: TorrentEntry): Promise<void> {

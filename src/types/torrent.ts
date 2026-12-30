@@ -128,6 +128,12 @@ export interface SavedHandleRecord {
   fileCount: number;
 }
 
+export interface SavedSaveLocation {
+  name: string;
+  directoryHandle: FileSystemDirectoryHandle;
+  grantedAt: string;
+}
+
 export interface SharePayload {
   v: 1;
   ih: string;

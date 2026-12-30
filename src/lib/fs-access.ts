@@ -23,6 +23,18 @@ export function isWebRTCSupported(): boolean {
   return typeof window !== 'undefined' && typeof window.RTCPeerConnection === 'function';
 }
 
+export async function queryHandlePermission(
+  handle: FileSystemHandle,
+  mode: 'read' | 'readwrite' = 'read'
+): Promise<boolean> {
+  if (typeof handle.queryPermission !== 'function') return true;
+  try {
+    return (await handle.queryPermission({ mode })) === 'granted';
+  } catch {
+    return false;
+  }
+}
+
 export async function verifyHandlePermission(
   handle: FileSystemHandle,
   mode: 'read' | 'readwrite' = 'read'
@@ -35,6 +47,20 @@ export async function verifyHandlePermission(
     return requested === 'granted';
   }
   return false;
+}
+
+/**
+ * Asks the user to pick the local folder used for saving completed torrents
+ * and for read/write access while seeding, leeching, or contributing pieces.
+ * Must be called from a user gesture (showDirectoryPicker requirement).
+ */
+export async function pickSaveLocationDirectory(): Promise<FileSystemDirectoryHandle | null> {
+  if (typeof window === 'undefined' || typeof window.showDirectoryPicker !== 'function') {
+    throw new Error(
+      'File System Access API (showDirectoryPicker) is not supported in this browser. Use desktop Chrome or Edge.'
+    );
+  }
+  return window.showDirectoryPicker({ id: 'ftorrent-save', mode: 'readwrite' });
 }
 
 /**

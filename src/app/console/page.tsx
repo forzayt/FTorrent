@@ -29,6 +29,8 @@ import {
   Users,
   Wifi,
 } from 'lucide-react';
+import { useApp } from '@/components/AppContext';
+import { DEFAULT_SAVE_LOCATION_NAME, REQUIRE_SAVE_LOCATION } from '@/lib/constants';
 
 type ConsoleTab = 'overview' | 'transfers' | 'files' | 'network' | 'settings';
 
@@ -158,8 +160,22 @@ function statusStyle(status: string) {
 }
 
 export default function ConsolePage() {
+  const {
+    saveLocation,
+    saveLocationGranted,
+    saveLocationLoading,
+    chooseSaveLocation,
+    regrantSaveLocation,
+    clearSaveLocation,
+    caps,
+  } = useApp();
   const [tab, setTab] = useState<ConsoleTab>('overview');
   const [query, setQuery] = useState('');
+
+  const needsSaveLocation =
+    REQUIRE_SAVE_LOCATION &&
+    !saveLocationLoading &&
+    (!saveLocation || !saveLocationGranted);
 
   const filteredFiles = FILES.filter((f) => {
     const q = query.trim().toLowerCase();
@@ -196,8 +212,8 @@ export default function ConsolePage() {
       </div>
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-        {/* Left sidebar nav */}
-        <aside className="space-y-3 lg:col-span-3">
+        {/* Left sidebar nav — sticky on desktop */}
+        <aside className="space-y-3 lg:sticky lg:top-20 lg:col-span-3 lg:max-h-[calc(100vh-6rem)] lg:self-start lg:overflow-y-auto">
           <div className="ref-card-static overflow-hidden">
             <div className="flex items-center justify-between border-b-[1.5px] border-[var(--ink)] bg-[var(--ink)] px-3 py-2 text-white">
               <span className="inline-flex items-center gap-1.5 font-mono text-[10px] font-bold tracking-wider">
@@ -259,11 +275,78 @@ export default function ConsolePage() {
             </button>
             <button
               type="button"
+              onClick={() =>
+                void (saveLocation && !saveLocationGranted
+                  ? regrantSaveLocation()
+                  : chooseSaveLocation())
+              }
               className="ref-btn-light flex w-full items-center gap-2 px-2.5 py-1.5 font-mono text-[11px] font-bold"
             >
               <FolderOpen className="h-3.5 w-3.5" />
-              <span>Open Local Folder</span>
+              <span>
+                {saveLocation
+                  ? saveLocationGranted
+                    ? 'Change Local Folder'
+                    : 'Re-grant Folder Access'
+                  : 'Choose Local Folder'}
+              </span>
             </button>
+          </div>
+
+          {/* Local save/seed location card */}
+          <div className="ref-card-static space-y-2 p-3">
+            <div className="flex items-center justify-between gap-2 font-mono text-[10px] font-bold uppercase tracking-wider text-[var(--ink-muted)]">
+              <span>Local Save Folder</span>
+              <span
+                className={`border border-[var(--ink)] px-1.5 py-0.5 text-[9px] ${
+                  saveLocation && saveLocationGranted
+                    ? 'bg-[#a8e8c6] text-[var(--ink)]'
+                    : 'bg-[#ffb3c1] text-[var(--ink)]'
+                }`}
+              >
+                {saveLocationLoading
+                  ? '...'
+                  : saveLocation && saveLocationGranted
+                    ? 'Ready'
+                    : 'Needed'}
+              </span>
+            </div>
+            <div className="flex items-center gap-2 border-[1.5px] border-[var(--ink)] bg-[#faf9f5] px-2.5 py-1.5 font-mono text-[10px]">
+              <FolderOpen className="h-3.5 w-3.5 shrink-0" />
+              <span className="truncate font-bold">
+                {saveLocationLoading
+                  ? 'Checking…'
+                  : saveLocation
+                    ? saveLocation.name
+                    : 'Not selected'}
+              </span>
+            </div>
+            <div className="flex gap-1.5">
+              <button
+                type="button"
+                onClick={() =>
+                  void (saveLocation && !saveLocationGranted
+                    ? regrantSaveLocation()
+                    : chooseSaveLocation())
+                }
+                className="ref-btn-light flex-1 px-2 py-1 font-mono text-[10px] font-bold"
+              >
+                {saveLocation
+                  ? saveLocationGranted
+                    ? 'Change'
+                    : 'Re-grant'
+                  : 'Select'}
+              </button>
+              {saveLocation && (
+                <button
+                  type="button"
+                  onClick={() => void clearSaveLocation()}
+                  className="ref-btn-light px-2 py-1 font-mono text-[10px] font-bold hover:bg-[#ffb3c1]"
+                >
+                  Clear
+                </button>
+              )}
+            </div>
           </div>
 
           {/* Node snapshot mini card */}
@@ -748,8 +831,82 @@ export default function ConsolePage() {
               <div>
                 <h2 className="font-display text-3xl font-bold">CONSOLE SETTINGS</h2>
                 <p className="font-mono text-[11px] text-[var(--ink-muted)]">
-                  Preferences and limits for your local node. Controls are preview-only for now.
+                  Preferences and limits for your local node. Local storage location is live;
+                  other controls are preview-only for now.
                 </p>
+              </div>
+
+              <div className="ref-card-static space-y-3 p-4">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="flex items-start gap-3">
+                    <span className="flex h-8 w-8 shrink-0 items-center justify-center border-[1.5px] border-[var(--ink)] bg-[#ffe478]">
+                      <FolderOpen className="h-4 w-4" />
+                    </span>
+                    <div>
+                      <div className="font-mono text-xs font-bold">Default Save &amp; Seed Location</div>
+                      <div className="mt-0.5 font-mono text-[10px] text-[var(--ink-muted)]">
+                        Local folder for saving torrents and reading/writing pieces while seeding,
+                        leeching, or contributing. Suggested name: {DEFAULT_SAVE_LOCATION_NAME}.
+                      </div>
+                    </div>
+                  </div>
+                  <span
+                    className={`border-[1.5px] border-[var(--ink)] px-2 py-0.5 font-mono text-[10px] font-bold uppercase shadow-[2px_2px_0px_#171717] ${
+                      saveLocation && saveLocationGranted ? 'bg-[#a8e8c6]' : 'bg-[#ffb3c1]'
+                    }`}
+                  >
+                    {saveLocationLoading
+                      ? 'checking'
+                      : saveLocation && saveLocationGranted
+                        ? 'granted'
+                        : saveLocation
+                          ? 'permission needed'
+                          : 'not selected'}
+                  </span>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 border-[1.5px] border-[var(--ink)] bg-[#faf9f5] px-3 py-2 font-mono text-[11px]">
+                  <span className="inline-flex items-center gap-2 font-bold">
+                    <HardDrive className="h-3.5 w-3.5" />
+                    {saveLocation ? saveLocation.name : `No folder selected (default: ${DEFAULT_SAVE_LOCATION_NAME})`}
+                  </span>
+                  {saveLocation && (
+                    <span className="text-[10px] text-[var(--ink-muted)]">
+                      Granted {new Date(saveLocation.grantedAt).toLocaleString()}
+                    </span>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void (saveLocation && !saveLocationGranted
+                        ? regrantSaveLocation()
+                        : chooseSaveLocation())
+                    }
+                    className="ref-btn-dark inline-flex items-center gap-1.5 px-3 py-1.5 font-mono text-[11px] font-bold uppercase"
+                  >
+                    <FolderOpen className="h-3.5 w-3.5" />
+                    <span>
+                      {saveLocation
+                        ? saveLocationGranted
+                          ? 'Change Folder'
+                          : 'Re-grant Access'
+                        : 'Choose Folder'}
+                    </span>
+                  </button>
+                  {saveLocation && (
+                    <button
+                      type="button"
+                      onClick={() => void clearSaveLocation()}
+                      className="ref-btn-light inline-flex items-center gap-1.5 px-3 py-1.5 font-mono text-[11px] font-bold uppercase"
+                    >
+                      <Lock className="h-3.5 w-3.5" />
+                      <span>Clear Location</span>
+                    </button>
+                  )}
+                </div>
               </div>
 
               <div className="ref-card-static divide-y divide-[var(--paper-line)]">
@@ -830,7 +987,7 @@ export default function ConsolePage() {
           <div className="flex flex-wrap items-center justify-between gap-2 border-t-[1.5px] border-dashed border-[var(--ink)]/25 pt-4 font-mono text-[10px] text-[var(--ink-muted)]">
             <span className="inline-flex items-center gap-1.5">
               <CheckCircle2 className="h-3.5 w-3.5 text-[#16a34a]" />
-              All console data shown is sample UI data for layout preview.
+              Local save folder is live; transfers, files, and network stats are sample preview data.
             </span>
             <Link href="/swarm" className="font-bold text-[var(--ink)] underline underline-offset-2 hover:text-[#2563eb]">
               Go to Swarm →
@@ -838,6 +995,112 @@ export default function ConsolePage() {
           </div>
         </div>
       </div>
+
+      {/* Save location permission modal — blurred backdrop, required until a folder is granted */}
+      {needsSaveLocation && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-[#171717]/55 p-4 backdrop-blur-md"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="save-location-modal-title"
+        >
+          <div className="ref-tape my-auto w-full max-w-lg border-[1.5px] border-[var(--ink)] bg-[#fff2b2] p-5 shadow-[6px_6px_0px_#171717] sm:p-6">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <span className="flex h-10 w-10 shrink-0 items-center justify-center border-[1.5px] border-[var(--ink)] bg-[#f6cc36] shadow-[2px_2px_0px_#171717]">
+                  <FolderOpen className="h-5 w-5" />
+                </span>
+                <div>
+                  <div className="font-mono text-[9px] font-bold uppercase tracking-widest text-[var(--ink-muted)]">
+                    Local storage permission
+                  </div>
+                  <h2
+                    id="save-location-modal-title"
+                    className="font-display text-2xl font-bold leading-tight"
+                  >
+                    Choose your FTorrent folder
+                  </h2>
+                </div>
+              </div>
+              <span className="border border-[var(--ink)] bg-white px-1.5 py-0.5 font-mono text-[9px] font-bold uppercase">
+                Required
+              </span>
+            </div>
+
+            {saveLocation ? (
+              <p className="mt-4 font-mono text-[11px] leading-relaxed text-[var(--ink-soft)]">
+                Your browser needs permission again to use{' '}
+                <strong className="text-[var(--ink)]">{saveLocation.name}</strong> for saving
+                torrents and reading/writing pieces while seeding, leeching, or contributing.
+              </p>
+            ) : (
+              <p className="mt-4 font-mono text-[11px] leading-relaxed text-[var(--ink-soft)]">
+                Pick a safe local folder on your device. This will be your local folder for{' '}
+                <strong className="text-[var(--ink)]">saving torrent files</strong> and for
+                reading/writing pieces if you plan to{' '}
+                <strong className="text-[var(--ink)]">seed, leech (download), or contribute seeds</strong>.
+              </p>
+            )}
+
+            <ul className="mt-3 space-y-1.5 border-[1.5px] border-[var(--ink)] bg-white p-3 font-mono text-[10px] leading-relaxed text-[var(--ink-soft)]">
+              <li>
+                • Files stay on your device — no bytes are uploaded to an FTorrent server.
+              </li>
+              <li>
+                • FTorrent stores only a lightweight folder handle reference in IndexedDB, never
+                copied file bytes.
+              </li>
+              <li>
+                • Default folder suggestion:{' '}
+                <code className="font-bold text-[var(--ink)]">{DEFAULT_SAVE_LOCATION_NAME}</code> —
+                you can choose any folder on your device.
+              </li>
+            </ul>
+
+            {!caps.fsAccess && (
+              <div className="mt-3 border-[1.5px] border-[var(--ink)] bg-[#ffb3c1] px-3 py-2 font-mono text-[10px] font-bold">
+                File System Access API is not available in this browser. Use desktop Chrome or
+                Edge to pick a local folder.
+              </div>
+            )}
+
+            <div className="mt-5 flex flex-wrap items-center gap-2.5">
+              <button
+                type="button"
+                disabled={!caps.fsAccess}
+                onClick={() =>
+                  void (saveLocation && !saveLocationGranted
+                    ? regrantSaveLocation()
+                    : chooseSaveLocation())
+                }
+                className="ref-btn-dark inline-flex items-center gap-2 px-4 py-2 font-mono text-xs font-bold uppercase disabled:cursor-not-allowed disabled:opacity-45"
+              >
+                <FolderOpen className="h-4 w-4" />
+                <span>
+                  {saveLocation && !saveLocationGranted
+                    ? 'Re-grant Folder Access'
+                    : 'Choose Folder & Grant Permission'}
+                </span>
+              </button>
+              {saveLocation && (
+                <button
+                  type="button"
+                  disabled={!caps.fsAccess}
+                  onClick={() => void chooseSaveLocation()}
+                  className="ref-btn-light inline-flex items-center gap-2 px-3 py-2 font-mono text-xs font-bold uppercase disabled:cursor-not-allowed disabled:opacity-45"
+                >
+                  Pick Different Folder
+                </button>
+              )}
+            </div>
+
+            <p className="mt-3 font-mono text-[10px] text-[var(--ink-muted)]">
+              The console stays locked behind this prompt until a folder is selected and
+              permission is granted.
+            </p>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

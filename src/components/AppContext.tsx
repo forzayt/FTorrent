@@ -6,6 +6,7 @@ import type {
   BlacklistEntry,
   BlacklistSnapshot,
   SavedHandleRecord,
+  SavedSaveLocation,
   SwarmStats,
   TorrentEntry,
 } from '@/types/torrent';
@@ -20,20 +21,30 @@ import {
   readCachedBlacklist,
   setConfiguredBlacklistUrl,
 } from '@/lib/blacklist';
-import { isFsAccessSupported, isWebRTCSupported, verifyHandlePermission, readDirectoryFiles } from '@/lib/fs-access';
+import {
+  isFsAccessSupported,
+  isWebRTCSupported,
+  verifyHandlePermission,
+  queryHandlePermission,
+  readDirectoryFiles,
+  pickSaveLocationDirectory,
+} from '@/lib/fs-access';
 import {
   deleteLocalHandles,
   deleteLocalPublicEntry,
   deleteNetworkEntry,
   deletePrivateHistoryEntry,
+  deleteSavedSaveLocation,
   getAllLocalHandles,
   getLocalPublicEntries,
   getNetworkEntries,
   getPrivateHistoryEntries,
+  getSavedSaveLocation,
   saveLocalHandles,
   saveNetworkEntries,
   savePrivateHistoryEntry,
   savePublicEntry,
+  saveSavedSaveLocation,
 } from '@/lib/storage';
 import {
   createGossipClient,
@@ -76,6 +87,14 @@ interface AppContextValue {
   refreshFeed: () => Promise<void>;
   publishPublicEntry: (entry: TorrentEntry) => Promise<{ ok: true } | { ok: false; blockedBy: BlacklistEntry }>;
   recordPrivateEntry: (entry: TorrentEntry) => Promise<void>;
+
+  // Local save/seed location (File System Access directory handle)
+  saveLocation: SavedSaveLocation | null;
+  saveLocationGranted: boolean;
+  saveLocationLoading: boolean;
+  chooseSaveLocation: () => Promise<boolean>;
+  regrantSaveLocation: () => Promise<boolean>;
+  clearSaveLocation: () => Promise<void>;
   removeLocalEntry: (infohash: string) => Promise<void>;
   removePrivateEntry: (infohash: string) => Promise<void>;
   persistHandleRecord: (record: SavedHandleRecord) => Promise<void>;
@@ -125,6 +144,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [privateHistory, setPrivateHistory] = useState<TorrentEntry[]>([]);
   const [localHandles, setLocalHandles] = useState<SavedHandleRecord[]>([]);
   const [isLoadingFeed, setIsLoadingFeed] = useState(true);
+
+  const [saveLocation, setSaveLocation] = useState<SavedSaveLocation | null>(null);
+  const [saveLocationGranted, setSaveLocationGranted] = useState(false);
+  const [saveLocationLoading, setSaveLocationLoading] = useState(true);
 
   const [blacklist, setBlacklist] = useState<BlacklistSnapshot | null>(null);
   const [blacklistLoading, setBlacklistLoading] = useState(true);
@@ -270,6 +293,98 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     blacklistRef.current = blacklist;
   }, [blacklist]);
+
+  // Restore the persisted local save/seed folder handle and check permission.
+  useEffect(() => {
+    let cancelled = false;
+    const loadSaveLocation = async () => {
+      try {
+        const saved = await getSavedSaveLocation();
+        if (cancelled) return;
+        if (saved) {
+          setSaveLocation(saved);
+          const granted = await queryHandlePermission(saved.directoryHandle, 'readwrite');
+          if (!cancelled) setSaveLocationGranted(granted);
+        }
+      } finally {
+        if (!cancelled) setSaveLocationLoading(false);
+      }
+    };
+    void loadSaveLocation();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const chooseSaveLocation = useCallback(async () => {
+    if (!caps.fsAccess) {
+      pushToast(
+        'File System Access API is required to choose a local folder. Use desktop Chrome or Edge.',
+        'error'
+      );
+      return false;
+    }
+    try {
+      const dirHandle = await pickSaveLocationDirectory();
+      if (!dirHandle) return false;
+      const granted = await verifyHandlePermission(dirHandle, 'readwrite');
+      if (!granted) {
+        pushToast('Write permission is required for the local save folder', 'warn');
+        return false;
+      }
+      const record: SavedSaveLocation = {
+        name: dirHandle.name,
+        directoryHandle: dirHandle,
+        grantedAt: new Date().toISOString(),
+      };
+      await saveSavedSaveLocation(record);
+      setSaveLocation(record);
+      setSaveLocationGranted(true);
+      pushToast(`Local torrent folder set to "${dirHandle.name}"`, 'success');
+      return true;
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') return false;
+      pushToast(
+        err instanceof Error ? err.message : 'Could not set local save folder',
+        'error'
+      );
+      return false;
+    }
+  }, [caps.fsAccess, pushToast]);
+
+  const regrantSaveLocation = useCallback(async () => {
+    const record = saveLocation;
+    if (!record) return chooseSaveLocation();
+    try {
+      const granted = await verifyHandlePermission(record.directoryHandle, 'readwrite');
+      setSaveLocationGranted(granted);
+      if (!granted) {
+        pushToast(`Permission denied for "${record.name}"`, 'warn');
+        return false;
+      }
+      const updated: SavedSaveLocation = {
+        ...record,
+        grantedAt: new Date().toISOString(),
+      };
+      await saveSavedSaveLocation(updated);
+      setSaveLocation(updated);
+      pushToast(`Access to "${record.name}" restored`, 'success');
+      return true;
+    } catch (err) {
+      pushToast(
+        err instanceof Error ? err.message : 'Could not re-grant folder permission',
+        'error'
+      );
+      return false;
+    }
+  }, [chooseSaveLocation, pushToast, saveLocation]);
+
+  const clearSaveLocation = useCallback(async () => {
+    await deleteSavedSaveLocation();
+    setSaveLocation(null);
+    setSaveLocationGranted(false);
+    pushToast('Cleared local save folder reference', 'info');
+  }, [pushToast]);
 
   // Join the live WebRTC gossip mesh for the community feed.
   useEffect(() => {
@@ -534,6 +649,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     refreshFeed,
     publishPublicEntry,
     recordPrivateEntry,
+    saveLocation,
+    saveLocationGranted,
+    saveLocationLoading,
+    chooseSaveLocation,
+    regrantSaveLocation,
+    clearSaveLocation,
     removeLocalEntry,
     removePrivateEntry,
     persistHandleRecord,
