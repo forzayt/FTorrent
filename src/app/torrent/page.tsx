@@ -32,7 +32,7 @@ import {
   formatSpeed,
   isValidInfohash,
 } from '@/lib/format';
-import { saveBlobToDirectory, triggerBrowserDownload } from '@/lib/fs-access';
+import { saveBlobToDirectory } from '@/lib/fs-access';
 import { buildMagnetURI, buildShareLink, parseMagnetURI, parseShareHash } from '@/lib/share-link';
 import { getEntryByInfohash } from '@/lib/storage';
 import { getLiveTorrentInstance } from '@/lib/webtorrent-client';
@@ -192,10 +192,28 @@ function TorrentDetailInner() {
       pushToast('File data is not ready yet', 'warn');
       return;
     }
+    const ih = entry.infohash.toLowerCase();
+
     try {
+      let root: FileSystemDirectoryHandle | null =
+        saveLocation && saveLocationGranted ? saveLocation.directoryHandle : null;
+      if (!root && window.showDirectoryPicker) {
+        try {
+          root = await window.showDirectoryPicker({ mode: 'readwrite' });
+        } catch (err) {
+          if (err instanceof DOMException && err.name === 'AbortError') return;
+          throw err;
+        }
+      }
+      if (!root) {
+        pushToast('Grant a local save/seed folder in Console → Settings to save files', 'warn');
+        return;
+      }
+      const rootName = root.name;
       const blob = await file.blob();
-      triggerBrowserDownload(blob, file.name);
-      pushToast(`Saving ${file.name}`, 'success');
+      const hashDir = await root.getDirectoryHandle(ih, { create: true });
+      await saveBlobToDirectory(hashDir, file.path || file.name, blob);
+      pushToast(`Saved ${file.name} to "${rootName}/${ih}"`, 'success');
     } catch (err) {
       pushToast(err instanceof Error ? err.message : 'Failed to save file', 'error');
     }

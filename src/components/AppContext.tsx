@@ -97,7 +97,7 @@ interface AppContextValue {
   chooseSaveLocation: () => Promise<boolean>;
   regrantSaveLocation: () => Promise<boolean>;
   clearSaveLocation: () => Promise<void>;
-  saveLocationPrompt: { action: 'contribute'; entryName?: string } | null;
+  saveLocationPrompt: { action: 'contribute' | 'download'; entryName?: string } | null;
   dismissSaveLocationPrompt: () => void;
   removeLocalEntry: (infohash: string) => Promise<void>;
   removePrivateEntry: (infohash: string) => Promise<void>;
@@ -153,7 +153,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [saveLocationGranted, setSaveLocationGranted] = useState(false);
   const [saveLocationLoading, setSaveLocationLoading] = useState(true);
   const [saveLocationPrompt, setSaveLocationPrompt] = useState<{
-    action: 'contribute';
+    action: 'contribute' | 'download';
     entryName?: string;
   } | null>(null);
 
@@ -680,8 +680,39 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         pushToast('WebRTC is unavailable in this browser', 'error');
         return;
       }
+
+      const label = entry.name || entry.infohash.slice(0, 8);
+
+      // Safety/consistency gate: downloads must use a granted local folder,
+      // never a memory-only transfer.
+      if (!saveLocation || !saveLocationGranted) {
+        setSaveLocationPrompt({
+          action: 'download',
+          entryName: label,
+        });
+        pushToast('Choose and grant a local save/seed folder before downloading', 'warn');
+        return;
+      }
+
+      const stillGranted = await queryHandlePermission(
+        saveLocation.directoryHandle,
+        'readwrite'
+      );
+      if (!stillGranted) {
+        setSaveLocationGranted(false);
+        setSaveLocationPrompt({
+          action: 'download',
+          entryName: label,
+        });
+        pushToast(
+          `Folder access needed for "${saveLocation.name}" before downloading`,
+          'warn'
+        );
+        return;
+      }
+
       try {
-        pushToast(`Joining WebRTC swarm for ${entry.name || entry.infohash.slice(0, 8)}…`, 'info');
+        pushToast(`Joining WebRTC swarm for ${label} → "${saveLocation.name}"…`, 'info');
         await startDownloadOrContribute({
           magnetURI: entry.magnetURI,
           infohash: entry.infohash,
@@ -693,7 +724,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         pushToast(err instanceof Error ? err.message : 'Download failed to start', 'error');
       }
     },
-    [caps.webrtc, pushToast]
+    [caps.webrtc, pushToast, saveLocation, saveLocationGranted]
   );
 
   const contributeSeeds = useCallback(
