@@ -22,6 +22,7 @@ import {
   readCachedBlacklist,
   setConfiguredBlacklistUrl,
 } from '@/lib/blacklist';
+import { fetchExternalTorrents } from '@/lib/external-feed';
 import {
   isFsAccessSupported,
   isWebRTCSupported,
@@ -329,14 +330,30 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [pushToast]
   );
 
+  const refreshExternalFeed = useCallback(async () => {
+    const fetched = await fetchExternalTorrents();
+    if (fetched.length === 0) return;
+    const deleted = getDeletedFeedHashes();
+    const fresh = fetched.filter(
+      (entry) =>
+        !deleted.has(entry.infohash.toLowerCase()) &&
+        !checkInfohashBlacklist(entry.infohash, blacklistRef.current)
+    );
+    if (fresh.length === 0) return;
+    setNetworkEntries((prev) => mergeEntriesByHash(prev, fresh));
+    void saveNetworkEntries(fresh);
+    void scrapeHashes(fresh.map((e) => e.infohash));
+  }, [getDeletedFeedHashes, scrapeHashes]);
+
   const refreshFeed = useCallback(async () => {
     setIsLoadingFeed(true);
     try {
-      const [localsRaw, privsRaw, handlesRaw, cachedNetworkRaw] = await Promise.all([
+      const [localsRaw, privsRaw, handlesRaw, cachedNetworkRaw, external] = await Promise.all([
         getLocalPublicEntries(),
         getPrivateHistoryEntries(),
         getAllLocalHandles(),
         getNetworkEntries(),
+        fetchExternalTorrents(),
       ]);
       const deleted = getDeletedFeedHashes();
       const isDeleted = (infohash: string) =>
@@ -345,18 +362,27 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const privs = privsRaw.filter((e) => !isDeleted(e.infohash));
       const handles = handlesRaw.filter((h) => !isDeleted(h.infohash));
       const cachedNetwork = cachedNetworkRaw.filter((e) => !isDeleted(e.infohash));
+      const externalFresh = external.filter(
+        (entry) =>
+          !isDeleted(entry.infohash) &&
+          !checkInfohashBlacklist(entry.infohash, blacklistRef.current)
+      );
+      const combinedNetwork = mergeEntriesByHash(cachedNetwork, externalFresh);
       setLocalEntries(locals);
       setPrivateHistory(privs.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)));
       setLocalHandles(handles.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)));
-      if (cachedNetwork.length > 0) {
-        setNetworkEntries((prev) => mergeEntriesByHash(prev, cachedNetwork));
+      if (combinedNetwork.length > 0) {
+        setNetworkEntries((prev) => mergeEntriesByHash(prev, combinedNetwork));
+      }
+      if (externalFresh.length > 0) {
+        void saveNetworkEntries(externalFresh);
       }
       // Ask connected peers for their latest feed snapshot immediately.
       gossipRef.current?.requestSync();
 
       const allHashes = Array.from(
         new Set([
-          ...cachedNetwork.map((e) => e.infohash),
+          ...combinedNetwork.map((e) => e.infohash),
           ...locals.map((e) => e.infohash),
         ])
       );
@@ -367,6 +393,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setIsLoadingFeed(false);
     }
   }, [getDeletedFeedHashes, scrapeHashes]);
+
+  // Periodically refresh the auto-fetched WebTorrent-compatible feed.
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      void refreshExternalFeed();
+    }, 5 * 60 * 1000);
+    return () => window.clearInterval(timer);
+  }, [refreshExternalFeed]);
 
   useEffect(() => {
     setCaps({

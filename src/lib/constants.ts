@@ -18,6 +18,20 @@ export const DEFAULT_WSS_TRACKERS = [
 /** Torrents with seeders <= this number (when known) trigger low-seed indicators. */
 export const LOW_SEED_THRESHOLD = 2;
 
+/**
+ * CORS-enabled, legal WebTorrent torrent files auto-fetched into the swarm feed.
+ * These are public-domain / Creative Commons test torrents from
+ * webtorrent.io/free-torrents. Add more only if the host allows CORS and the
+ * torrents are licensed for redistribution.
+ */
+export const EXTERNAL_WEBTORRENT_TORRENT_URLS = [
+  'https://webtorrent.io/torrents/big-buck-bunny.torrent',
+  'https://webtorrent.io/torrents/cosmos-laundromat.torrent',
+  'https://webtorrent.io/torrents/sintel.torrent',
+  'https://webtorrent.io/torrents/tears-of-steel.torrent',
+  'https://webtorrent.io/torrents/wired-cd.torrent',
+];
+
 /** Flip to `true` to re-enable the blacklist.json inspector, nav pill, and top-bar link. */
 export const SHOW_BLACKLIST_INSPECTOR = false;
 

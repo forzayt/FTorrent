@@ -14,10 +14,12 @@ import {
   FolderOpen,
   Gauge,
   HardDrive,
+  Hash,
   LayoutDashboard,
   Link2,
   Loader2,
   Lock,
+  Magnet,
   Network,
   Pause,
   Pencil,
@@ -53,6 +55,11 @@ import {
   type SelectedLocalSource,
 } from '@/lib/fs-access';
 import { buildShareLink } from '@/lib/share-link';
+import {
+  verifyTorrentSource,
+  type ImportSourceMode,
+  type VerifiedTorrentSource,
+} from '@/lib/import-source';
 import {
   deleteMyFile,
   deleteMyFilesByInfohash,
@@ -134,6 +141,30 @@ const EMPTY_FILE_FORM: FileFormState = {
   status: 'Idle',
 };
 
+const ADD_SOURCE_META: Record<
+  ImportSourceMode,
+  { title: string; fieldLabel: string; placeholder: string; hint: string }
+> = {
+  url: {
+    title: 'Add Torrent URL',
+    fieldLabel: 'Torrent URL (.torrent)',
+    placeholder: 'https://example.com/file.torrent',
+    hint: 'The URL is fetched and parsed as a real .torrent file; the infohash is computed from its metadata.',
+  },
+  infohash: {
+    title: 'Add Info Hash',
+    fieldLabel: 'Info Hash',
+    placeholder: '40-character hex or 32-character base32 infohash',
+    hint: 'Accepts a 40-character hex or 32-character base32 BitTorrent v1 infohash and builds a magnet URI.',
+  },
+  magnet: {
+    title: 'Add Magnet URI',
+    fieldLabel: 'Magnet URI',
+    placeholder: 'magnet:?xt=urn:btih:…',
+    hint: 'The magnet URI is parsed and its xt=urn:btih infohash is verified before adding.',
+  },
+};
+
 interface UploadResultState {
   name: string;
   infohash: string;
@@ -178,6 +209,7 @@ export default function ConsolePage() {
     networkPeers,
     blacklist,
     blacklistLoading,
+    checkBlacklist,
     refreshBlacklist,
     swarmMap,
     isScraping,
@@ -233,6 +265,15 @@ export default function ConsolePage() {
   const [trackerInput, setTrackerInput] = useState('');
   const [trackerError, setTrackerError] = useState<string | null>(null);
   const [uploadResult, setUploadResult] = useState<UploadResultState | null>(null);
+
+  // Add to My Files from URL / info hash / magnet (verify before adding)
+  const [addSourceMode, setAddSourceMode] = useState<ImportSourceMode | null>(null);
+  const [addInput, setAddInput] = useState('');
+  const [addVisibility, setAddVisibility] = useState<TorrentVisibility>('public');
+  const [addError, setAddError] = useState<string | null>(null);
+  const [addVerifying, setAddVerifying] = useState(false);
+  const [addSaving, setAddSaving] = useState(false);
+  const [verifiedAdd, setVerifiedAdd] = useState<VerifiedTorrentSource | null>(null);
 
   const sortFiles = (items: MyFileRecord[]) =>
     [...items].sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
@@ -805,6 +846,113 @@ export default function ConsolePage() {
     }
   };
 
+  const openAddSourceModal = (mode: ImportSourceMode) => {
+    setAddSourceMode(mode);
+    setAddInput('');
+    setAddVisibility('public');
+    setAddError(null);
+    setAddVerifying(false);
+    setAddSaving(false);
+    setVerifiedAdd(null);
+  };
+
+  const closeAddSourceModal = () => {
+    if (addVerifying || addSaving) return;
+    setAddSourceMode(null);
+    setAddInput('');
+    setAddError(null);
+    setVerifiedAdd(null);
+  };
+
+  const handleVerifyAddSource = async () => {
+    if (!addSourceMode || addVerifying) return;
+    const raw = addInput.trim();
+    setAddError(null);
+    setVerifiedAdd(null);
+    if (!raw) {
+      setAddError('Paste a value to verify first.');
+      return;
+    }
+
+    setAddVerifying(true);
+    try {
+      const result = await verifyTorrentSource(addSourceMode, raw);
+      const hit = checkBlacklist(result.infohash);
+      if (hit) {
+        setAddError(`Blocked by blacklist (${hit.category}): ${hit.reason}`);
+        return;
+      }
+      const duplicate = myFiles.some(
+        (f) => f.infohash?.toLowerCase() === result.infohash.toLowerCase()
+      );
+      if (duplicate) {
+        setAddError('This torrent is already in My Files.');
+        return;
+      }
+      setVerifiedAdd(result);
+      pushToast(`Verified "${result.name}"`, 'success');
+    } catch (err) {
+      setAddError(err instanceof Error ? err.message : 'Verification failed');
+    } finally {
+      setAddVerifying(false);
+    }
+  };
+
+  const submitAddSource = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!verifiedAdd || addSaving) return;
+    const result = verifiedAdd;
+
+    const hit = checkBlacklist(result.infohash);
+    if (hit) {
+      setVerifiedAdd(null);
+      setAddError(`Blocked by blacklist (${hit.category}): ${hit.reason}`);
+      return;
+    }
+    const duplicate = myFiles.some(
+      (f) => f.infohash?.toLowerCase() === result.infohash.toLowerCase()
+    );
+    if (duplicate) {
+      setVerifiedAdd(null);
+      setAddError('This torrent is already in My Files.');
+      return;
+    }
+
+    setAddSaving(true);
+    try {
+      const now = new Date().toISOString();
+      const isFolder =
+        result.files.length > 1 || result.files.some((f) => f.path.includes('/'));
+      const record: MyFileRecord = {
+        id: makeLibraryId(),
+        infohash: result.infohash,
+        name: result.name,
+        size: result.size,
+        type: isFolder ? 'FOLDER' : inferFileType(result.name),
+        kind: isFolder ? 'folder' : 'file',
+        fileCount: result.files.length > 0 ? result.files.length : undefined,
+        visibility: addVisibility,
+        status: 'Idle',
+        createdAt: now,
+        updatedAt: now,
+        magnetURI: result.magnetURI,
+      };
+      await saveMyFile(record);
+      setMyFiles((prev) => sortFiles([...prev, record]));
+      pushToast(`Added "${record.name}" to My Files`, 'success');
+      setAddSourceMode(null);
+      setAddInput('');
+      setAddError(null);
+      setVerifiedAdd(null);
+    } catch (err) {
+      setAddError(err instanceof Error ? err.message : 'Could not add torrent');
+    } finally {
+      setAddSaving(false);
+    }
+  };
+
+  const activeAddMeta = addSourceMode ? ADD_SOURCE_META[addSourceMode] : null;
+
   return (
     <div className="space-y-6">
       {/* Console header */}
@@ -1277,6 +1425,33 @@ export default function ConsolePage() {
                     <FolderOpen className="h-3.5 w-3.5" />
                     <span>{uploading ? 'Uploading…' : 'Upload Folder'}</span>
                   </button>
+                  <button
+                    type="button"
+                    disabled={uploading}
+                    onClick={() => openAddSourceModal('url')}
+                    className="ref-btn-light inline-flex items-center gap-1.5 px-3 py-1.5 font-mono text-[11px] font-bold uppercase shadow-[2px_2px_0px_#171717] disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    <Link2 className="h-3.5 w-3.5" />
+                    <span>Add URL</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={uploading}
+                    onClick={() => openAddSourceModal('infohash')}
+                    className="ref-btn-light inline-flex items-center gap-1.5 px-3 py-1.5 font-mono text-[11px] font-bold uppercase shadow-[2px_2px_0px_#171717] disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    <Hash className="h-3.5 w-3.5" />
+                    <span>Add Info Hash</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={uploading}
+                    onClick={() => openAddSourceModal('magnet')}
+                    className="ref-btn-light inline-flex items-center gap-1.5 px-3 py-1.5 font-mono text-[11px] font-bold uppercase shadow-[2px_2px_0px_#171717] disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    <Magnet className="h-3.5 w-3.5" />
+                    <span>Add Magnet</span>
+                  </button>
                 </div>
               </div>
 
@@ -1395,7 +1570,7 @@ export default function ConsolePage() {
                       <tr>
                         <td colSpan={5} className="px-4 py-8 text-center text-[var(--ink-muted)]">
                           {myFiles.length === 0
-                            ? 'No files or folders yet. Use “Upload Files” or “Upload Folder” to add some.'
+                            ? 'No files or folders yet. Upload files/folders or add by URL, info hash, or magnet.'
                             : `No files match “${query}”.`}
                         </td>
                       </tr>
@@ -1449,7 +1624,11 @@ export default function ConsolePage() {
                             <div className="flex items-center justify-end gap-1.5">
                               {file.infohash ? (
                                 <Link
-                                  href={`/torrent/?ih=${encodeURIComponent(file.infohash)}`}
+                                  href={`/torrent/?ih=${encodeURIComponent(file.infohash)}${
+                                    file.magnetURI
+                                      ? `&m=${encodeURIComponent(file.magnetURI)}`
+                                      : ''
+                                  }`}
                                   className="inline-flex items-center gap-1 border-[1.5px] border-[var(--ink)] bg-white px-2 py-1 text-[10px] font-bold hover:bg-[#a4d4f7]"
                                   aria-label={`View details for ${file.name}`}
                                 >
@@ -2287,6 +2466,143 @@ export default function ConsolePage() {
                         : 'Create Private Link'}
                     </span>
                   )}
+                </button>
+              </div>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* MY FILES add by URL / info hash / magnet modal */}
+      {addSourceMode && activeAddMeta && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-[#171717]/55 p-4 backdrop-blur-md"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="add-source-modal-title"
+        >
+          <form
+            onSubmit={(e) => void submitAddSource(e)}
+            className="my-auto w-full max-w-lg space-y-4 border-[1.5px] border-[var(--ink)] bg-white p-5 shadow-[6px_6px_0px_#171717]"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <div className="font-mono text-[9px] font-bold uppercase tracking-widest text-[var(--ink-muted)]">
+                  My Files · Add
+                </div>
+                <h2 id="add-source-modal-title" className="font-display text-2xl font-bold">
+                  {activeAddMeta.title}
+                </h2>
+              </div>
+              <button
+                type="button"
+                disabled={addVerifying || addSaving}
+                onClick={closeAddSourceModal}
+                className="flex h-8 w-8 items-center justify-center border-[1.5px] border-[var(--ink)] bg-white hover:bg-[#ffb3c1] disabled:opacity-45"
+                aria-label="Close"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <label className="block font-mono text-[10px] font-bold uppercase tracking-wider">
+              {activeAddMeta.fieldLabel}
+              <input
+                type="text"
+                value={addInput}
+                disabled={addVerifying || addSaving}
+                onChange={(e) => {
+                  setAddInput(e.target.value);
+                  setVerifiedAdd(null);
+                  if (addError) setAddError(null);
+                }}
+                placeholder={activeAddMeta.placeholder}
+                className="mt-1 w-full border-[1.5px] border-[var(--ink)] bg-white px-2.5 py-1.5 font-mono text-xs font-normal normal-case focus:outline-none disabled:opacity-45"
+              />
+            </label>
+
+            <label className="block font-mono text-[10px] font-bold uppercase tracking-wider">
+              Visibility
+              <select
+                value={addVisibility}
+                disabled={addVerifying || addSaving}
+                onChange={(e) => setAddVisibility(e.target.value as TorrentVisibility)}
+                className="mt-1 w-full border-[1.5px] border-[var(--ink)] bg-white px-2.5 py-1.5 font-mono text-xs font-normal focus:outline-none disabled:opacity-45"
+              >
+                <option value="public">Public</option>
+                <option value="private">Private</option>
+              </select>
+            </label>
+
+            <p className="font-mono text-[10px] leading-relaxed text-[var(--ink-soft)]">
+              {activeAddMeta.hint}
+            </p>
+
+            {addError && (
+              <p className="border-[1.5px] border-[var(--ink)] bg-[#ffb3c1] px-3 py-2 font-mono text-[10px] font-bold">
+                {addError}
+              </p>
+            )}
+
+            {verifiedAdd && (
+              <div className="space-y-1.5 border-[1.5px] border-[var(--ink)] bg-[#a8e8c6] p-3 font-mono text-[10px]">
+                <div className="inline-flex items-center gap-1.5 font-bold uppercase tracking-wider">
+                  <ShieldCheck className="h-3.5 w-3.5" />
+                  <span>Verified — ready to add</span>
+                </div>
+                <div className="truncate text-xs font-bold">{verifiedAdd.name}</div>
+                <div className="text-[var(--ink-soft)]">
+                  {formatBytes(verifiedAdd.size)} ·{' '}
+                  {verifiedAdd.files.length > 0
+                    ? `${verifiedAdd.files.length} file${verifiedAdd.files.length === 1 ? '' : 's'}`
+                    : 'Metadata loads when peers connect'}{' '}
+                  · {verifiedAdd.source.toUpperCase()}
+                </div>
+                <div className="break-all text-[9px] text-[var(--ink-soft)]">
+                  {verifiedAdd.infohash}
+                </div>
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t-[1.5px] border-dashed border-[var(--ink)]/30 pt-3">
+              <span className="max-w-[230px] font-mono text-[10px] leading-relaxed text-[var(--ink-soft)]">
+                Inputs are checked for valid format, duplicates, and blacklist hits before adding.
+              </span>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={addVerifying || addSaving}
+                  onClick={closeAddSourceModal}
+                  className="ref-btn-light px-3 py-1.5 font-mono text-[11px] font-bold uppercase disabled:opacity-45"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={addVerifying || addSaving || !addInput.trim()}
+                  onClick={() => void handleVerifyAddSource()}
+                  className="ref-btn-light inline-flex items-center gap-1.5 px-3 py-1.5 font-mono text-[11px] font-bold uppercase disabled:cursor-not-allowed disabled:opacity-45"
+                >
+                  {addVerifying ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <ShieldCheck className="h-3.5 w-3.5" />
+                  )}
+                  <span>
+                    {addVerifying ? 'Verifying…' : verifiedAdd ? 'Re-verify' : 'Verify'}
+                  </span>
+                </button>
+                <button
+                  type="submit"
+                  disabled={!verifiedAdd || addVerifying || addSaving}
+                  className="ref-btn-dark inline-flex items-center gap-1.5 px-4 py-1.5 font-mono text-[11px] font-bold uppercase disabled:cursor-not-allowed disabled:opacity-45"
+                >
+                  {addSaving ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Plus className="h-3.5 w-3.5" />
+                  )}
+                  <span>{addSaving ? 'Adding…' : 'Add to My Files'}</span>
                 </button>
               </div>
             </div>

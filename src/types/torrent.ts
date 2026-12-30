@@ -150,6 +150,8 @@ export interface MyFileRecord {
   status: MyFileStatus;
   createdAt: string;
   updatedAt: string;
+  /** Magnet URI for entries added from URL, info hash, or magnet sources. */
+  magnetURI?: string;
 }
 
 export interface SharePayload {

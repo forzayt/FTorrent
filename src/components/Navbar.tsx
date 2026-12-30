@@ -32,7 +32,12 @@ export function Navbar() {
   const normalize = (p: string) => (p.length > 1 && p.endsWith('/') ? p.slice(0, -1) : p);
   const current = normalize(pathname || '/');
 
-  const navItems = [
+  const navItems: Array<{
+    href: string;
+    label: string;
+    icon: React.ComponentType<{ className?: string }>;
+    badge?: string;
+  }> = [
     { href: '/', label: 'HOME', icon: Home },
     { href: '/swarm', label: 'SWARM', icon: Radio },
     { href: '/about', label: 'SYSTEM', icon: Cpu },
