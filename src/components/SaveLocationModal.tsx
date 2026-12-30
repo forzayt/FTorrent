@@ -113,13 +113,14 @@ export function SaveLocationModal({
             copied file bytes.
           </li>
           <li>
-            • Completed downloads are auto-saved inside an{' '}
+            • Contributed pieces and saved files are stored inside an{' '}
             <code className="font-bold text-[var(--ink)]">&lt;infohash&gt;/</code> subfolder
             while folder access is granted.
           </li>
           <li>
-            • Memory-only downloading, seeding, or contribution is disabled for safety and
-            consistency — a granted folder is required before downloading or contributing seeds.
+            • Memory-only contribution is disabled for safety and consistency — a granted folder
+            is required before contributing seeds. Normal downloads use your browser&apos;s
+            standard download flow.
           </li>
           <li>
             • Default folder suggestion:{' '}
@@ -211,38 +212,24 @@ export function SaveLocationPromptHost() {
   const target = saveLocationPrompt.entryName
     ? `"${saveLocationPrompt.entryName}"`
     : 'This torrent';
-  const isDownload = saveLocationPrompt.action === 'download';
 
   return (
     <SaveLocationModal
       open
       eyebrow="Local storage permission"
       title="Choose your FTorrent folder"
-      badgeLabel={isDownload ? 'Required to download' : 'Required to contribute'}
+      badgeLabel="Required to contribute"
       dismissible
       onDismiss={dismissSaveLocationPrompt}
       intro={
-        isDownload ? (
-          <>
-            <strong className="text-[var(--ink)]">{target}</strong> cannot be downloaded yet.
-            Downloads require a local save/seed folder first so files are saved under{' '}
-            <code className="font-bold text-[var(--ink)]">&lt;infohash&gt;/</code> inside the
-            folder you granted. Memory-only downloading is disabled for safety and consistency.
-          </>
-        ) : (
-          <>
-            <strong className="text-[var(--ink)]">{target}</strong> cannot be contributed yet.
-            Contributing seeds requires a local save/seed folder first so torrent pieces and
-            completed files stay inside the folder you granted. Memory-only contribution is
-            disabled for safety and consistency.
-          </>
-        )
+        <>
+          <strong className="text-[var(--ink)]">{target}</strong> cannot be contributed yet.
+          Contributing seeds requires a local save/seed folder first so torrent pieces and
+          completed files stay inside the folder you granted. Memory-only contribution is
+          disabled for safety and consistency.
+        </>
       }
-      footerNote={
-        isDownload
-          ? 'Download stays blocked until a folder is selected and write permission is granted. You can start the download again after granting access.'
-          : 'Contribution stays blocked until a folder is selected and write permission is granted. You can start the contribution again after granting access.'
-      }
+      footerNote="Contribution stays blocked until a folder is selected and write permission is granted. You can start the contribution again after granting access."
     />
   );
 }

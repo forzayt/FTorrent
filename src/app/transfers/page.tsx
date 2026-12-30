@@ -7,7 +7,6 @@ import {
   Check,
   Copy,
   Download,
-  FolderOutput,
   HardDrive,
   HeartHandshake,
   Lock,
@@ -18,7 +17,7 @@ import {
   Upload,
 } from 'lucide-react';
 import { formatBytes, formatEta, formatRatio, formatRelativeTime, formatSpeed, truncateHash } from '@/lib/format';
-import { saveBlobToDirectory, triggerBrowserDownload } from '@/lib/fs-access';
+import { triggerBrowserDownload } from '@/lib/fs-access';
 import { buildShareLink } from '@/lib/share-link';
 import { getLiveTorrentInstance } from '@/lib/webtorrent-client';
 import { useApp } from '@/components/AppContext';
@@ -29,9 +28,6 @@ export default function TransfersPage() {
     transfers,
     localHandles,
     privateHistory,
-    caps,
-    saveLocation,
-    saveLocationGranted,
     togglePauseTransfer,
     stopTransfer,
     resumeSeedingFromHandle,
@@ -51,35 +47,17 @@ export default function TransfersPage() {
   const handleSaveCompleted = async (infohash: string) => {
     const live = getLiveTorrentInstance(infohash);
     if (!live || live.files.length === 0) return;
-    const ih = infohash.toLowerCase();
 
     try {
-      let root: FileSystemDirectoryHandle | null =
-        saveLocation && saveLocationGranted ? saveLocation.directoryHandle : null;
-      if (!root && window.showDirectoryPicker) {
-        root = await window.showDirectoryPicker({ mode: 'readwrite' });
+      for (const f of live.files) {
+        const blob = await f.blob();
+        triggerBrowserDownload(blob, f.name);
+        await new Promise((resolve) => setTimeout(resolve, 200));
       }
-      if (root) {
-        const rootName = root.name;
-        const hashDir = await root.getDirectoryHandle(ih, { create: true });
-        for (const f of live.files) {
-          const blob = await f.blob();
-          await saveBlobToDirectory(hashDir, f.path || f.name, blob);
-        }
-        pushToast(`Saved ${live.files.length} file(s) to "${rootName}/${ih}"`, 'success');
-        return;
-      }
+      pushToast(`Browser downloads started for ${live.files.length} file(s)`, 'success');
     } catch (err) {
-      if (err instanceof DOMException && err.name === 'AbortError') return;
-      pushToast(err instanceof Error ? err.message : 'Save to folder failed', 'error');
-      return;
+      pushToast(err instanceof Error ? err.message : 'Browser download failed', 'error');
     }
-
-    for (const f of live.files) {
-      const blob = await f.blob();
-      triggerBrowserDownload(blob, f.name);
-    }
-    pushToast(`Exported ${live.files.length} file(s) via browser download`, 'success');
   };
 
   const handleResume = async (infohash: string) => {
@@ -148,10 +126,9 @@ export default function TransfersPage() {
         <div className="flex items-start gap-2.5 border-[1.5px] border-[var(--ink)] bg-[#ffe478] px-4 py-2.5 font-mono text-[11px] font-semibold shadow-[3px_3px_0px_#171717]">
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
           <span>
-            Browser P2P limitation: closing or reloading this tab stops active WebRTC seeding.{' '}
-            {saveLocation && saveLocationGranted
-              ? `Completed downloads auto-save to "${saveLocation.name}/<infohash>/" while folder access is granted.`
-              : 'Grant a save folder in Console → Settings so completed downloads auto-save under "<infohash>/"; otherwise export them before closing.'}
+            Browser P2P limitation: closing or reloading this tab stops active WebRTC seeding.
+            Completed downloads trigger your browser&apos;s standard download flow and can be
+            saved to any folder you choose in the browser.
           </span>
         </div>
       )}
@@ -204,8 +181,8 @@ export default function TransfersPage() {
                         onClick={() => void handleSaveCompleted(t.infohash)}
                         className="inline-flex items-center gap-1 border border-[#39ff88] bg-[#39ff88] px-2.5 py-1 font-mono text-[11px] font-bold text-[#06140c]"
                       >
-                        {caps.fsAccess ? <FolderOutput className="h-3.5 w-3.5" /> : <Download className="h-3.5 w-3.5" />}
-                        <span>Save</span>
+                        <Download className="h-3.5 w-3.5" />
+                        <span>Download</span>
                       </button>
                     )}
                     <button

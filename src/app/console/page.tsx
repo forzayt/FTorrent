@@ -1653,10 +1653,10 @@ export default function ConsolePage() {
                     <div>
                       <div className="font-mono text-xs font-bold">Default Save &amp; Seed Location</div>
                       <div className="mt-0.5 font-mono text-[10px] text-[var(--ink-muted)]">
-                        Local folder for saving torrents and reading/writing pieces while seeding,
-                        leeching, or contributing. Completed downloads auto-save under{' '}
+                        Local folder for seeding, contributing, and managing files under{' '}
                         <code className="font-bold text-[var(--ink)]">&lt;infohash&gt;/</code>.
-                        Suggested name: {DEFAULT_SAVE_LOCATION_NAME}.
+                        Normal downloads use your browser&apos;s default download flow. Suggested
+                        name: {DEFAULT_SAVE_LOCATION_NAME}.
                       </div>
                     </div>
                   </div>

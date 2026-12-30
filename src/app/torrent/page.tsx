@@ -10,7 +10,6 @@ import {
   Copy,
   Download,
   File as FileIcon,
-  FolderOutput,
   HardDrive,
   HeartHandshake,
   Link2,
@@ -32,7 +31,7 @@ import {
   formatSpeed,
   isValidInfohash,
 } from '@/lib/format';
-import { saveBlobToDirectory } from '@/lib/fs-access';
+import { triggerBrowserDownload } from '@/lib/fs-access';
 import { buildMagnetURI, buildShareLink, parseMagnetURI, parseShareHash } from '@/lib/share-link';
 import { getEntryByInfohash } from '@/lib/storage';
 import { getLiveTorrentInstance } from '@/lib/webtorrent-client';
@@ -58,9 +57,6 @@ function TorrentDetailInner() {
     togglePauseTransfer,
     stopTransfer,
     lowSeedThreshold,
-    caps,
-    saveLocation,
-    saveLocationGranted,
     pushToast,
   } = useApp();
 
@@ -192,66 +188,31 @@ function TorrentDetailInner() {
       pushToast('File data is not ready yet', 'warn');
       return;
     }
-    const ih = entry.infohash.toLowerCase();
 
     try {
-      let root: FileSystemDirectoryHandle | null =
-        saveLocation && saveLocationGranted ? saveLocation.directoryHandle : null;
-      if (!root && window.showDirectoryPicker) {
-        try {
-          root = await window.showDirectoryPicker({ mode: 'readwrite' });
-        } catch (err) {
-          if (err instanceof DOMException && err.name === 'AbortError') return;
-          throw err;
-        }
-      }
-      if (!root) {
-        pushToast('Grant a local save/seed folder in Console → Settings to save files', 'warn');
-        return;
-      }
-      const rootName = root.name;
       const blob = await file.blob();
-      const hashDir = await root.getDirectoryHandle(ih, { create: true });
-      await saveBlobToDirectory(hashDir, file.path || file.name, blob);
-      pushToast(`Saved ${file.name} to "${rootName}/${ih}"`, 'success');
+      triggerBrowserDownload(blob, file.name);
+      pushToast(`Browser download started for ${file.name}`, 'success');
     } catch (err) {
-      pushToast(err instanceof Error ? err.message : 'Failed to save file', 'error');
+      pushToast(err instanceof Error ? err.message : 'Failed to download file', 'error');
     }
   };
 
-  const handleSaveAllToFolder = async () => {
+  const handleDownloadAll = async () => {
     if (!entry) return;
     const live = getLiveTorrentInstance(entry.infohash);
     if (!live || live.files.length === 0) return;
-    const ih = entry.infohash.toLowerCase();
-
-    let root: FileSystemDirectoryHandle | null =
-      saveLocation && saveLocationGranted ? saveLocation.directoryHandle : null;
-    if (!root) {
-      if (!window.showDirectoryPicker) {
-        pushToast('Directory save requires desktop Chrome/Edge; use per-file download instead.', 'warn');
-        return;
-      }
-      try {
-        root = await window.showDirectoryPicker({ mode: 'readwrite' });
-      } catch (err) {
-        if (err instanceof DOMException && err.name === 'AbortError') return;
-        pushToast(err instanceof Error ? err.message : 'Save to folder failed', 'error');
-        return;
-      }
-    }
 
     try {
       setSavingAll(true);
-      const rootName = root.name;
-      const hashDir = await root.getDirectoryHandle(ih, { create: true });
       for (const f of live.files) {
         const blob = await f.blob();
-        await saveBlobToDirectory(hashDir, f.path || f.name, blob);
+        triggerBrowserDownload(blob, f.name);
+        await new Promise((resolve) => setTimeout(resolve, 200));
       }
-      pushToast(`Saved ${live.files.length} file(s) to "${rootName}/${ih}"`, 'success');
+      pushToast(`Browser downloads started for ${live.files.length} file(s)`, 'success');
     } catch (err) {
-      pushToast(err instanceof Error ? err.message : 'Save to folder failed', 'error');
+      pushToast(err instanceof Error ? err.message : 'Download failed', 'error');
     } finally {
       setSavingAll(false);
     }
@@ -421,15 +382,15 @@ function TorrentDetailInner() {
                 <Square className="h-3.5 w-3.5" />
                 <span>Stop &amp; Drop</span>
               </button>
-              {transfer.done && caps.fsAccess && (
+              {transfer.done && (
                 <button
                   type="button"
                   disabled={savingAll}
-                  onClick={() => void handleSaveAllToFolder()}
+                  onClick={() => void handleDownloadAll()}
                   className="inline-flex items-center gap-1.5 border border-[#39ff88] bg-[#39ff88] px-3.5 py-2 font-mono text-xs font-bold text-[#06140c]"
                 >
-                  <FolderOutput className="h-3.5 w-3.5" />
-                  <span>{savingAll ? 'Saving…' : 'Save All to Folder'}</span>
+                  <Download className="h-3.5 w-3.5" />
+                  <span>{savingAll ? 'Downloading…' : 'Download All'}</span>
                 </button>
               )}
             </>

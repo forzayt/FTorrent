@@ -160,10 +160,11 @@ export default function AboutSystemPage() {
                 attempting it prompts you to pick and grant a folder first.
               </li>
               <li>
-                • <strong>Memory &amp; downloads:</strong> Completed downloads auto-save to your
-                granted save folder under an <code>&lt;infohash&gt;/</code> subfolder. Pieces still
-                stream through browser memory, so very large multi-GB torrents can hit browser
-                memory caps.
+                • <strong>Memory &amp; downloads:</strong> Completed downloads use your
+                browser&apos;s standard download flow and save wherever your browser is configured
+                to save files. Pieces still stream through browser memory, so very large multi-GB
+                torrents can hit browser memory caps. The granted save/seed folder is used for
+                contributions and local file management under <code>&lt;infohash&gt;/</code>.
               </li>
               <li>
                 • <strong>No central database:</strong> Public uploads are announced over WebRTC

@@ -29,6 +29,7 @@ import {
   readDirectoryFiles,
   pickSaveLocationDirectory,
   saveBlobToDirectory,
+  triggerBrowserDownload,
 } from '@/lib/fs-access';
 import {
   deleteLocalHandles,
@@ -97,7 +98,7 @@ interface AppContextValue {
   chooseSaveLocation: () => Promise<boolean>;
   regrantSaveLocation: () => Promise<boolean>;
   clearSaveLocation: () => Promise<void>;
-  saveLocationPrompt: { action: 'contribute' | 'download'; entryName?: string } | null;
+  saveLocationPrompt: { action: 'contribute'; entryName?: string } | null;
   dismissSaveLocationPrompt: () => void;
   removeLocalEntry: (infohash: string) => Promise<void>;
   removePrivateEntry: (infohash: string) => Promise<void>;
@@ -153,7 +154,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [saveLocationGranted, setSaveLocationGranted] = useState(false);
   const [saveLocationLoading, setSaveLocationLoading] = useState(true);
   const [saveLocationPrompt, setSaveLocationPrompt] = useState<{
-    action: 'contribute' | 'download';
+    action: 'contribute';
     entryName?: string;
   } | null>(null);
 
@@ -175,6 +176,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const autoSavedRef = useRef<Set<string>>(new Set());
   const autoSaveFailedRef = useRef<Set<string>>(new Set());
   const autoSaveWarnedRef = useRef<Set<string>>(new Set());
+  const browserDownloadedRef = useRef<Set<string>>(new Set());
 
   const pushToast = useCallback((message: string, tone: ToastItem['tone'] = 'info') => {
     const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
@@ -404,10 +406,43 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setSaveLocationPrompt(null);
   }, []);
 
-  // Auto-save completed downloads to <save-folder>/<infohash>/ while permission is granted.
+  // Normal browser downloads for completed download transfers.
+  // This uses the browser's standard download flow (no custom folder gate).
   useEffect(() => {
     for (const t of transfers) {
-      if (!t.done || t.intent === 'seed') continue;
+      if (!t.done || t.intent !== 'download') continue;
+      const ih = t.infohash.toLowerCase();
+      if (!ih || browserDownloadedRef.current.has(ih)) continue;
+
+      const live = getLiveTorrentInstance(ih);
+      if (!live || live.files.length === 0) continue;
+
+      browserDownloadedRef.current.add(ih);
+      void (async () => {
+        try {
+          for (const f of live.files) {
+            const blob = await f.blob();
+            triggerBrowserDownload(blob, f.name);
+            await new Promise((resolve) => setTimeout(resolve, 200));
+          }
+          pushToast(`Browser download started for "${t.name}"`, 'success');
+        } catch (err) {
+          browserDownloadedRef.current.delete(ih);
+          pushToast(
+            `Download failed for "${t.name}": ${
+              err instanceof Error ? err.message : String(err)
+            }`,
+            'error'
+          );
+        }
+      })();
+    }
+  }, [transfers, pushToast]);
+
+  // Save completed contributed pieces to <save-folder>/<infohash>/ while permission is granted.
+  useEffect(() => {
+    for (const t of transfers) {
+      if (!t.done || t.intent !== 'contribute') continue;
       const ih = t.infohash.toLowerCase();
       if (!ih) continue;
       if (
@@ -682,49 +717,23 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }
 
       const label = entry.name || entry.infohash.slice(0, 8);
-
-      // Safety/consistency gate: downloads must use a granted local folder,
-      // never a memory-only transfer.
-      if (!saveLocation || !saveLocationGranted) {
-        setSaveLocationPrompt({
-          action: 'download',
-          entryName: label,
-        });
-        pushToast('Choose and grant a local save/seed folder before downloading', 'warn');
-        return;
-      }
-
-      const stillGranted = await queryHandlePermission(
-        saveLocation.directoryHandle,
-        'readwrite'
-      );
-      if (!stillGranted) {
-        setSaveLocationGranted(false);
-        setSaveLocationPrompt({
-          action: 'download',
-          entryName: label,
-        });
-        pushToast(
-          `Folder access needed for "${saveLocation.name}" before downloading`,
-          'warn'
-        );
-        return;
-      }
-
       try {
-        pushToast(`Joining WebRTC swarm for ${label} → "${saveLocation.name}"…`, 'info');
+        pushToast(`Joining WebRTC swarm for ${label}…`, 'info');
         await startDownloadOrContribute({
           magnetURI: entry.magnetURI,
           infohash: entry.infohash,
           trackers: entry.trackers,
           intent: 'download',
         });
-        pushToast('Connected to WebTorrent engine — waiting for WebRTC peers', 'success');
+        pushToast(
+          'Connected to WebTorrent engine — browser download starts when complete',
+          'success'
+        );
       } catch (err) {
         pushToast(err instanceof Error ? err.message : 'Download failed to start', 'error');
       }
     },
-    [caps.webrtc, pushToast, saveLocation, saveLocationGranted]
+    [caps.webrtc, pushToast]
   );
 
   const contributeSeeds = useCallback(
