@@ -155,8 +155,10 @@ export default function AboutSystemPage() {
                 Closing or suspending it stops seeding until reopened and re-authorized.
               </li>
               <li>
-                • <strong>Memory &amp; downloads:</strong> Pieces live in memory until exported via
-                Save / Save All to Folder. Very large multi-GB torrents can hit browser memory caps.
+                • <strong>Memory &amp; downloads:</strong> Completed downloads auto-save to your
+                granted save folder under an <code>&lt;infohash&gt;/</code> subfolder. Pieces still
+                stream through browser memory, so very large multi-GB torrents can hit browser
+                memory caps.
               </li>
               <li>
                 • <strong>No central database:</strong> Public uploads are announced over WebRTC

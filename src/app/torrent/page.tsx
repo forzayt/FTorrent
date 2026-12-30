@@ -59,6 +59,8 @@ function TorrentDetailInner() {
     stopTransfer,
     lowSeedThreshold,
     caps,
+    saveLocation,
+    saveLocationGranted,
     pushToast,
   } = useApp();
 
@@ -203,22 +205,34 @@ function TorrentDetailInner() {
     if (!entry) return;
     const live = getLiveTorrentInstance(entry.infohash);
     if (!live || live.files.length === 0) return;
+    const ih = entry.infohash.toLowerCase();
 
-    if (!window.showDirectoryPicker) {
-      pushToast('Directory save requires desktop Chrome/Edge; use per-file download instead.', 'warn');
-      return;
+    let root: FileSystemDirectoryHandle | null =
+      saveLocation && saveLocationGranted ? saveLocation.directoryHandle : null;
+    if (!root) {
+      if (!window.showDirectoryPicker) {
+        pushToast('Directory save requires desktop Chrome/Edge; use per-file download instead.', 'warn');
+        return;
+      }
+      try {
+        root = await window.showDirectoryPicker({ mode: 'readwrite' });
+      } catch (err) {
+        if (err instanceof DOMException && err.name === 'AbortError') return;
+        pushToast(err instanceof Error ? err.message : 'Save to folder failed', 'error');
+        return;
+      }
     }
 
     try {
-      const dir = await window.showDirectoryPicker({ mode: 'readwrite' });
       setSavingAll(true);
+      const rootName = root.name;
+      const hashDir = await root.getDirectoryHandle(ih, { create: true });
       for (const f of live.files) {
         const blob = await f.blob();
-        await saveBlobToDirectory(dir, f.path || f.name, blob);
+        await saveBlobToDirectory(hashDir, f.path || f.name, blob);
       }
-      pushToast(`Saved ${live.files.length} file(s) directly to "${dir.name}"`, 'success');
+      pushToast(`Saved ${live.files.length} file(s) to "${rootName}/${ih}"`, 'success');
     } catch (err) {
-      if (err instanceof DOMException && err.name === 'AbortError') return;
       pushToast(err instanceof Error ? err.message : 'Save to folder failed', 'error');
     } finally {
       setSavingAll(false);

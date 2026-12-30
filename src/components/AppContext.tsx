@@ -28,6 +28,7 @@ import {
   queryHandlePermission,
   readDirectoryFiles,
   pickSaveLocationDirectory,
+  saveBlobToDirectory,
 } from '@/lib/fs-access';
 import {
   deleteLocalHandles,
@@ -52,6 +53,7 @@ import {
 } from '@/lib/network-gossip';
 import { scrapeSwarmStats } from '@/lib/tracker-scrape';
 import {
+  getLiveTorrentInstance,
   pauseOrResumeTransfer,
   removeTransfer,
   seedLocalFiles,
@@ -163,6 +165,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const scrapedOnceRef = useRef(false);
   const blacklistRef = useRef<BlacklistSnapshot | null>(null);
   const gossipRef = useRef<GossipClient | null>(null);
+  const autoSavingRef = useRef<Set<string>>(new Set());
+  const autoSavedRef = useRef<Set<string>>(new Set());
+  const autoSaveFailedRef = useRef<Set<string>>(new Set());
+  const autoSaveWarnedRef = useRef<Set<string>>(new Set());
 
   const pushToast = useCallback((message: string, tone: ToastItem['tone'] = 'info') => {
     const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
@@ -385,6 +391,79 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setSaveLocationGranted(false);
     pushToast('Cleared local save folder reference', 'info');
   }, [pushToast]);
+
+  // Auto-save completed downloads to <save-folder>/<infohash>/ while permission is granted.
+  useEffect(() => {
+    for (const t of transfers) {
+      if (!t.done || t.intent === 'seed') continue;
+      const ih = t.infohash.toLowerCase();
+      if (!ih) continue;
+      if (
+        autoSavedRef.current.has(ih) ||
+        autoSavingRef.current.has(ih) ||
+        autoSaveFailedRef.current.has(ih)
+      ) {
+        continue;
+      }
+
+      if (!saveLocation || !saveLocationGranted) {
+        if (!autoSaveWarnedRef.current.has(ih)) {
+          autoSaveWarnedRef.current.add(ih);
+          pushToast(
+            `"${t.name}" completed in memory — grant a save folder to auto-save it before closing`,
+            'warn'
+          );
+        }
+        continue;
+      }
+
+      autoSavingRef.current.add(ih);
+      const dirHandle = saveLocation.directoryHandle;
+      const rootName = saveLocation.name;
+
+      void (async () => {
+        try {
+          const granted = await queryHandlePermission(dirHandle, 'readwrite');
+          if (!granted) {
+            setSaveLocationGranted(false);
+            if (!autoSaveWarnedRef.current.has(ih)) {
+              autoSaveWarnedRef.current.add(ih);
+              pushToast(
+                `Permission needed for "${rootName}" — "${t.name}" is still only in memory`,
+                'warn'
+              );
+            }
+            return;
+          }
+
+          const live = getLiveTorrentInstance(ih);
+          if (!live || live.files.length === 0) return;
+
+          const hashDir = await dirHandle.getDirectoryHandle(ih, { create: true });
+          for (const f of live.files) {
+            const blob = await f.blob();
+            await saveBlobToDirectory(hashDir, f.path || f.name, blob);
+          }
+
+          autoSavedRef.current.add(ih);
+          pushToast(
+            `Auto-saved "${t.name}" to ${rootName}/${ih}`,
+            'success'
+          );
+        } catch (err) {
+          autoSaveFailedRef.current.add(ih);
+          pushToast(
+            `Auto-save failed for "${t.name}": ${
+              err instanceof Error ? err.message : String(err)
+            }`,
+            'error'
+          );
+        } finally {
+          autoSavingRef.current.delete(ih);
+        }
+      })();
+    }
+  }, [transfers, saveLocation, saveLocationGranted, pushToast]);
 
   // Join the live WebRTC gossip mesh for the community feed.
   useEffect(() => {

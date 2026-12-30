@@ -30,6 +30,8 @@ export default function TransfersPage() {
     localHandles,
     privateHistory,
     caps,
+    saveLocation,
+    saveLocationGranted,
     togglePauseTransfer,
     stopTransfer,
     resumeSeedingFromHandle,
@@ -49,19 +51,28 @@ export default function TransfersPage() {
   const handleSaveCompleted = async (infohash: string) => {
     const live = getLiveTorrentInstance(infohash);
     if (!live || live.files.length === 0) return;
+    const ih = infohash.toLowerCase();
 
-    if (window.showDirectoryPicker && live.files.length > 1) {
-      try {
-        const dir = await window.showDirectoryPicker({ mode: 'readwrite' });
+    try {
+      let root: FileSystemDirectoryHandle | null =
+        saveLocation && saveLocationGranted ? saveLocation.directoryHandle : null;
+      if (!root && window.showDirectoryPicker) {
+        root = await window.showDirectoryPicker({ mode: 'readwrite' });
+      }
+      if (root) {
+        const rootName = root.name;
+        const hashDir = await root.getDirectoryHandle(ih, { create: true });
         for (const f of live.files) {
           const blob = await f.blob();
-          await saveBlobToDirectory(dir, f.path || f.name, blob);
+          await saveBlobToDirectory(hashDir, f.path || f.name, blob);
         }
-        pushToast(`Saved ${live.files.length} files to "${dir.name}"`, 'success');
+        pushToast(`Saved ${live.files.length} file(s) to "${rootName}/${ih}"`, 'success');
         return;
-      } catch (err) {
-        if (err instanceof DOMException && err.name === 'AbortError') return;
       }
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') return;
+      pushToast(err instanceof Error ? err.message : 'Save to folder failed', 'error');
+      return;
     }
 
     for (const f of live.files) {
@@ -137,8 +148,10 @@ export default function TransfersPage() {
         <div className="flex items-start gap-2.5 border-[1.5px] border-[var(--ink)] bg-[#ffe478] px-4 py-2.5 font-mono text-[11px] font-semibold shadow-[3px_3px_0px_#171717]">
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
           <span>
-            Browser P2P limitation: closing or reloading this tab stops active WebRTC seeding.
-            Save completed downloads to disk before closing.
+            Browser P2P limitation: closing or reloading this tab stops active WebRTC seeding.{' '}
+            {saveLocation && saveLocationGranted
+              ? `Completed downloads auto-save to "${saveLocation.name}/<infohash>/" while folder access is granted.`
+              : 'Grant a save folder in Console → Settings so completed downloads auto-save under "<infohash>/"; otherwise export them before closing.'}
           </span>
         </div>
       )}

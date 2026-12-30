@@ -405,7 +405,7 @@ export default function LandingPage() {
           <ul className="space-y-2 font-mono text-xs leading-relaxed text-[var(--ink-soft)]">
             <li>• Browsers speak WebRTC only — UDP/TCP-only BitTorrent clients cannot connect directly.</li>
             <li>• Seeding stops when the browser tab closes until reopened and permission is re-granted.</li>
-            <li>• Downloads live in memory until explicitly saved to disk, which limits very large files.</li>
+            <li>• Completed downloads auto-save to your granted save folder under an <code>&lt;infohash&gt;/</code> subfolder; large files still pass through browser memory and can hit memory caps.</li>
           </ul>
         </div>
       </section>

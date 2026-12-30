@@ -51,5 +51,5 @@ npm run build
 
 - **WebRTC-only swarms:** Browsers cannot open raw TCP/UDP sockets; peers must be WebRTC-capable (`wss://` trackers).
 - **Tab-lifetime seeding:** Closing or suspending the tab stops active seeding until reopened and re-authorized.
-- **In-memory downloads:** Downloaded pieces remain in memory until exported via **Save** / **Save All to Folder**.
+- **Auto-saved downloads:** Completed downloads are written to your granted save folder under `<infohash>/` while folder permission is active; pieces still pass through browser memory, so very large torrents can hit memory caps. You can also export manually via **Save** / **Save All to Folder**.
 - **No central backend:** Public torrents you create are announced over WebRTC gossip to connected FTorrent peers and appear live in the Community Feed; listings only spread while FTorrent tabs are online, and there is no catalog server or database.

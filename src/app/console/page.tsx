@@ -8,9 +8,7 @@ import {
   ArrowUpToLine,
   Bell,
   CheckCircle2,
-  Clock,
   Cpu,
-  Download,
   FolderOpen,
   Gauge,
   HardDrive,
@@ -21,6 +19,7 @@ import {
   Pencil,
   Play,
   Radio,
+  RefreshCw,
   Search,
   Settings,
   ShieldCheck,
@@ -33,7 +32,11 @@ import {
 } from 'lucide-react';
 import { useApp } from '@/components/AppContext';
 import TransfersPage from '@/app/transfers/page';
-import { DEFAULT_SAVE_LOCATION_NAME, REQUIRE_SAVE_LOCATION } from '@/lib/constants';
+import {
+  DEFAULT_SAVE_LOCATION_NAME,
+  DEFAULT_WSS_TRACKERS,
+  REQUIRE_SAVE_LOCATION,
+} from '@/lib/constants';
 import {
   deleteMyFile,
   getAllLocalHandles,
@@ -42,7 +45,7 @@ import {
   getPrivateHistoryEntries,
   saveMyFile,
 } from '@/lib/storage';
-import { formatBytes } from '@/lib/format';
+import { formatBytes, formatSpeed, truncateHash } from '@/lib/format';
 import type {
   MyFileRecord,
   MyFileStatus,
@@ -53,7 +56,7 @@ type ConsoleTab = 'overview' | 'transfers' | 'files' | 'network' | 'settings';
 
 const NAV: Array<{ id: ConsoleTab; label: string; icon: React.ComponentType<{ className?: string }>; count?: string }> = [
   { id: 'overview', label: 'OVERVIEW', icon: LayoutDashboard },
-  { id: 'transfers', label: 'TRANSFERS', icon: Activity, count: '3' },
+  { id: 'transfers', label: 'TRANSFERS', icon: Activity },
   { id: 'files', label: 'MY FILES', icon: HardDrive },
   { id: 'network', label: 'NETWORK', icon: Network },
   { id: 'settings', label: 'SETTINGS', icon: Settings },
@@ -62,79 +65,13 @@ const NAV: Array<{ id: ConsoleTab; label: string; icon: React.ComponentType<{ cl
 const FILE_TYPES = ['ARCHIVE', 'AUDIO', 'VIDEO', 'SOFTWARE', 'DOCUMENTS', 'DATASET', 'OTHER'];
 const FILE_STATUSES: MyFileStatus[] = ['Seeding', 'Idle', 'Active'];
 
-const STATS = [
-  {
-    label: 'Download Speed',
-    value: '4.8 MB/s',
-    hint: '+12% vs last min',
-    bg: 'bg-[#a4d4f7]',
-    icon: ArrowDownToLine,
-  },
-  {
-    label: 'Upload Speed',
-    value: '1.2 MB/s',
-    hint: 'Seeding 3 torrents',
-    bg: 'bg-[#a8e8c6]',
-    icon: ArrowUpToLine,
-  },
-  {
-    label: 'Active Peers',
-    value: '27',
-    hint: '8 direct WebRTC',
-    bg: 'bg-[#ffe478]',
-    icon: Users,
-  },
-  {
-    label: 'Seeded Data',
-    value: '18.6 GB',
-    hint: 'Zero bytes copied',
-    bg: 'bg-[#f6b3cf]',
-    icon: HardDrive,
-  },
-];
-
-const TRANSFERS = [
-  {
-    name: 'linux-distro-2026.iso',
-    hash: 'a1b2c3d4e5f6…9f8e',
-    size: '2.4 GB',
-    progress: 72,
-    speed: '3.1 MB/s',
-    peers: 14,
-    status: 'downloading',
-    accent: 'bg-[#a4d4f7]',
-  },
-  {
-    name: 'design-assets-pack.zip',
-    hash: '7c8d9e0f1a2b…3c4d',
-    size: '864 MB',
-    progress: 100,
-    speed: '0.6 MB/s',
-    peers: 9,
-    status: 'seeding',
-    accent: 'bg-[#a8e8c6]',
-  },
-  {
-    name: 'open-source-docs.tar',
-    hash: '4e5f6a7b8c9d…0e1f',
-    size: '212 MB',
-    progress: 100,
-    speed: '0.4 MB/s',
-    peers: 4,
-    status: 'seeding',
-    accent: 'bg-[#ffe478]',
-  },
-  {
-    name: 'archive-backup-2025.7z',
-    hash: '9a8b7c6d5e4f…1a2b',
-    size: '1.1 GB',
-    progress: 38,
-    speed: 'Paused',
-    peers: 0,
-    status: 'paused',
-    accent: 'bg-[#f6b3cf]',
-  },
-];
+function formatUptime(totalSeconds: number): string {
+  const s = Math.max(0, Math.floor(totalSeconds));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const sec = s % 60;
+  return [h, m, sec].map((n) => String(n).padStart(2, '0')).join(':');
+}
 
 function inferFileType(name: string): string {
   const ext = name.split('.').pop()?.toLowerCase() || '';
@@ -172,21 +109,6 @@ const EMPTY_FILE_FORM: FileFormState = {
   status: 'Idle',
 };
 
-const ACTIVITY_LOG = [
-  { time: '12:41:08', text: 'Peer connected via WebRTC · 4e5f6a7b', tone: 'text-[#16a34a]' },
-  { time: '12:40:52', text: 'Piece verified (256 KB) · design-assets-pack.zip', tone: 'text-[var(--ink-soft)]' },
-  { time: '12:39:17', text: 'Tracker scrape OK · 6 WSS trackers responded', tone: 'text-[var(--ink-soft)]' },
-  { time: '12:38:44', text: 'New seed request · open-source-docs.tar', tone: 'text-[#2563eb]' },
-  { time: '12:37:02', text: 'Folder handle re-granted · zero-copy ready', tone: 'text-[var(--ink-soft)]' },
-];
-
-const TRACKERS = [
-  { url: 'wss://tracker.openwebtorrent.com', status: 'online', peers: 18, latency: '42 ms' },
-  { url: 'wss://tracker.webtorrent.dev', status: 'online', peers: 11, latency: '67 ms' },
-  { url: 'wss://tracker.files.fm:7073/announce', status: 'online', peers: 6, latency: '88 ms' },
-  { url: 'wss://tracker.btorrent.xyz', status: 'timeout', peers: 0, latency: '—' },
-];
-
 function statusStyle(status: string) {
   switch (status) {
     case 'seeding':
@@ -195,11 +117,15 @@ function statusStyle(status: string) {
       return 'bg-[#a8e8c6] text-[var(--ink)]';
     case 'downloading':
     case 'Active':
+    case 'connecting':
+    case 'metadata':
       return 'bg-[#a4d4f7] text-[var(--ink)]';
     case 'paused':
     case 'Idle':
+    case 'idle':
       return 'bg-[#ffe478] text-[var(--ink)]';
     case 'timeout':
+    case 'error':
       return 'bg-[#ffb3c1] text-[var(--ink)]';
     default:
       return 'bg-white text-[var(--ink)]';
@@ -209,6 +135,19 @@ function statusStyle(status: string) {
 export default function ConsolePage() {
   const {
     transfers,
+    entries,
+    privateHistory,
+    networkPeers,
+    blacklist,
+    blacklistLoading,
+    refreshBlacklist,
+    swarmMap,
+    isScraping,
+    scrapeHashes,
+    isLoadingFeed,
+    refreshFeed,
+    togglePauseTransfer,
+    stopTransfer,
     saveLocation,
     saveLocationGranted,
     saveLocationLoading,
@@ -220,6 +159,15 @@ export default function ConsolePage() {
   } = useApp();
   const [tab, setTab] = useState<ConsoleTab>('overview');
   const [query, setQuery] = useState('');
+  const [nowMs, setNowMs] = useState(0);
+  const sessionStartRef = useRef(Date.now());
+
+  useEffect(() => {
+    const tick = () => setNowMs(Date.now());
+    tick();
+    const id = window.setInterval(tick, 1000);
+    return () => window.clearInterval(id);
+  }, []);
 
   // Local library (MY FILES: uploaded files + folders) persisted in IndexedDB
   const [myFiles, setMyFiles] = useState<MyFileRecord[]>([]);
@@ -347,6 +295,154 @@ export default function ConsolePage() {
     REQUIRE_SAVE_LOCATION &&
     !saveLocationLoading &&
     (!saveLocation || !saveLocationGranted);
+
+  // --- Live console metrics ---
+  const uptimeSec = nowMs > 0 ? Math.max(0, (nowMs - sessionStartRef.current) / 1000) : 0;
+  const liveClock = nowMs > 0 ? new Date(nowMs).toLocaleTimeString() : '--:--:--';
+  const totalDown = transfers.reduce((sum, t) => sum + t.downloadSpeed, 0);
+  const totalUp = transfers.reduce((sum, t) => sum + t.uploadSpeed, 0);
+  const totalPeers = transfers.reduce((sum, t) => sum + t.numPeers, 0);
+  const seedingCount = transfers.filter((t) => t.state === 'seeding').length;
+  const downloadingCount = transfers.filter((t) => t.state === 'downloading').length;
+  const uploadedTotal = transfers.reduce((sum, t) => sum + t.uploaded, 0);
+  const downloadedTotal = transfers.reduce((sum, t) => sum + t.downloaded, 0);
+  const ratio = downloadedTotal > 0 ? uploadedTotal / downloadedTotal : 0;
+  const myFilesBytes = myFiles.reduce((sum, f) => sum + f.size, 0);
+
+  const trackerStatuses = DEFAULT_WSS_TRACKERS.map((url) => {
+    let probes = 0;
+    let ok = 0;
+    let timeout = 0;
+    let seeders = 0;
+    let leechers = 0;
+    for (const stats of Object.values(swarmMap)) {
+      const result = stats.trackers.find((t) => t.tracker === url);
+      if (!result) continue;
+      probes += 1;
+      if (result.status === 'ok') {
+        ok += 1;
+        seeders += result.seeders ?? 0;
+        leechers += result.leechers ?? 0;
+      } else if (result.status === 'timeout') {
+        timeout += 1;
+      }
+    }
+    const status =
+      probes === 0 ? 'idle' : ok > 0 ? 'online' : timeout > 0 ? 'timeout' : 'error';
+    return { url, status, probes, ok, seeders, leechers };
+  });
+  const onlineTrackers = trackerStatuses.filter((t) => t.status === 'online').length;
+  const trackedHashes = Array.from(
+    new Set(
+      [...entries.map((e) => e.infohash), ...privateHistory.map((e) => e.infohash)].filter(
+        (h) => /^[0-9a-f]{40}$/i.test(h)
+      )
+    )
+  );
+
+  const healthChecks = [
+    caps.webrtc,
+    caps.fsAccess,
+    Boolean(saveLocation && saveLocationGranted),
+    Boolean(blacklist && blacklist.mode !== 'error'),
+  ];
+  const healthPct = Math.round(
+    (healthChecks.filter(Boolean).length / healthChecks.length) * 100
+  );
+
+  const liveStats = [
+    {
+      label: 'Download Speed',
+      value: formatSpeed(totalDown),
+      hint: `${downloadingCount} downloading · ${transfers.length} active`,
+      bg: 'bg-[#a4d4f7]',
+      icon: ArrowDownToLine,
+    },
+    {
+      label: 'Upload Speed',
+      value: formatSpeed(totalUp),
+      hint: `Seeding ${seedingCount} torrent${seedingCount === 1 ? '' : 's'}`,
+      bg: 'bg-[#a8e8c6]',
+      icon: ArrowUpToLine,
+    },
+    {
+      label: 'Active Peers',
+      value: String(totalPeers),
+      hint: `${networkPeers} gossip peer${networkPeers === 1 ? '' : 's'} online`,
+      bg: 'bg-[#ffe478]',
+      icon: Users,
+    },
+    {
+      label: 'Uploaded',
+      value: formatBytes(uploadedTotal),
+      hint: 'Sent this session · zero-copy',
+      bg: 'bg-[#f6b3cf]',
+      icon: HardDrive,
+    },
+  ];
+
+  const activityLines: Array<{ time: string; text: string; tone: string }> = [];
+  activityLines.push(
+    networkPeers > 0
+      ? {
+          time: liveClock,
+          text: `Gossip mesh active · ${networkPeers} FTorrent peer${networkPeers === 1 ? '' : 's'} connected`,
+          tone: 'text-[#16a34a]',
+        }
+      : {
+          time: liveClock,
+          text: 'Gossip mesh waiting for other FTorrent tabs',
+          tone: 'text-[var(--ink-muted)]',
+        }
+  );
+  if (blacklist) {
+    activityLines.push({
+      time: new Date(blacklist.fetchedAt).toLocaleTimeString(),
+      text: `Blacklist ${blacklist.mode} · ${blacklist.document.entries.length} entries`,
+      tone: blacklist.mode === 'error' ? 'text-[#e53950]' : 'text-[var(--ink-soft)]',
+    });
+  }
+  activityLines.push({
+    time: saveLocation ? new Date(saveLocation.grantedAt).toLocaleTimeString() : '—',
+    text: saveLocation
+      ? `Save folder "${saveLocation.name}" · ${saveLocationGranted ? 'granted' : 'permission needed'}`
+      : 'No local save folder selected',
+    tone: saveLocation && saveLocationGranted ? 'text-[var(--ink-soft)]' : 'text-[#b45309]',
+  });
+  for (const t of transfers.slice(0, 3)) {
+    activityLines.push({
+      time: new Date(t.startedAt).toLocaleTimeString(),
+      text: `${t.state} · ${t.name} · ${formatSpeed(t.downloadSpeed + t.uploadSpeed)}`,
+      tone: t.state === 'seeding' ? 'text-[#16a34a]' : 'text-[#2563eb]',
+    });
+  }
+  activityLines.push({
+    time: liveClock,
+    text: `My Files library · ${myFiles.length} entr${myFiles.length === 1 ? 'y' : 'ies'}`,
+    tone: 'text-[var(--ink-soft)]',
+  });
+
+  const handleScrapeNow = async () => {
+    if (trackedHashes.length === 0) {
+      pushToast('No torrents in the feed to scrape yet', 'info');
+      return;
+    }
+    await scrapeHashes(trackedHashes);
+    pushToast(
+      `Scraped ${trackedHashes.length} infohash${trackedHashes.length === 1 ? '' : 'es'} across ${DEFAULT_WSS_TRACKERS.length} trackers`,
+      'info'
+    );
+  };
+
+  const handleRefreshBlacklist = async () => {
+    await refreshBlacklist();
+    pushToast('Blacklist refreshed', 'success');
+  };
+
+  const handleRefreshFeed = async () => {
+    await refreshFeed();
+    pushToast('Community feed refreshed', 'success');
+  };
 
   const filteredFiles = myFiles.filter((f) => {
     const q = query.trim().toLowerCase();
@@ -619,23 +715,46 @@ export default function ConsolePage() {
           <div className="ref-card-dark space-y-3 p-3.5">
             <div className="flex items-center justify-between font-mono text-[10px] uppercase tracking-wider text-white/50">
               <span>Node Health</span>
-              <span className="text-[#39ff88]">98%</span>
+              <span className={healthPct === 100 ? 'text-[#39ff88]' : 'text-[#ffe478]'}>
+                {healthPct}%
+              </span>
             </div>
             <div className="h-2 border border-white/20 bg-black/40">
-              <div className="h-full w-[98%] bg-[#39ff88]" />
+              <div
+                className="h-full bg-[#39ff88] transition-all"
+                style={{ width: `${healthPct}%` }}
+              />
             </div>
             <div className="space-y-1.5 font-mono text-[10px] text-white/70">
               <div className="flex justify-between">
                 <span>WebRTC</span>
-                <span className="text-[#39ff88]">READY</span>
+                <span className={caps.webrtc ? 'text-[#39ff88]' : 'text-[#ffb3c1]'}>
+                  {caps.webrtc ? 'READY' : 'MISSING'}
+                </span>
               </div>
               <div className="flex justify-between">
                 <span>FS Access</span>
-                <span className="text-[#39ff88]">READY</span>
+                <span className={caps.fsAccess ? 'text-[#39ff88]' : 'text-[#ffe478]'}>
+                  {caps.fsAccess ? 'READY' : 'FALLBACK'}
+                </span>
               </div>
               <div className="flex justify-between">
-                <span>Trackers</span>
-                <span className="text-[#ffe478]">3 / 4 ONLINE</span>
+                <span>Save Folder</span>
+                <span
+                  className={
+                    saveLocation && saveLocationGranted
+                      ? 'text-[#39ff88]'
+                      : 'text-[#ffe478]'
+                  }
+                >
+                  {saveLocation && saveLocationGranted ? 'GRANTED' : 'NEEDED'}
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span>Gossip</span>
+                <span className={networkPeers > 0 ? 'text-[#39ff88]' : 'text-[#ffe478]'}>
+                  {networkPeers} PEER{networkPeers === 1 ? '' : 'S'}
+                </span>
               </div>
             </div>
           </div>
@@ -648,7 +767,7 @@ export default function ConsolePage() {
             <>
               {/* Stat cards */}
               <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-                {STATS.map((stat) => {
+                {liveStats.map((stat) => {
                   const Icon = stat.icon;
                   return (
                     <div
@@ -671,7 +790,7 @@ export default function ConsolePage() {
                 <div className="flex items-center justify-between border-b-[1.5px] border-[var(--ink)] bg-[#fff6cf] px-4 py-2.5">
                   <h2 className="inline-flex items-center gap-2 font-display text-xl font-bold">
                     <Activity className="h-4 w-4" />
-                    Active Transfers
+                    Active Transfers ({transfers.length})
                   </h2>
                   <button
                     type="button"
@@ -682,48 +801,95 @@ export default function ConsolePage() {
                   </button>
                 </div>
                 <div className="divide-y divide-[var(--paper-line)]">
-                  {TRANSFERS.slice(0, 3).map((t) => (
-                    <div key={t.name} className="space-y-2 px-4 py-3">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="min-w-0">
-                          <div className="truncate font-mono text-xs font-bold">{t.name}</div>
-                          <div className="font-mono text-[10px] text-[var(--ink-muted)]">
-                            {t.size} · {t.peers} peers · {t.speed}
+                  {transfers.length === 0 ? (
+                    <div className="space-y-2 px-4 py-8 text-center">
+                      <p className="font-mono text-xs text-[var(--ink-muted)]">
+                        No active downloads or seeds in this tab yet.
+                      </p>
+                      <Link
+                        href="/swarm"
+                        className="ref-btn-yellow inline-flex items-center gap-1.5 px-3 py-1.5 font-mono text-[10px] font-bold uppercase"
+                      >
+                        <Radio className="h-3 w-3" />
+                        <span>Browse Swarm</span>
+                      </Link>
+                    </div>
+                  ) : (
+                    transfers.slice(0, 3).map((t) => {
+                      const pct = Math.round(t.progress * 100);
+                      const accent =
+                        t.state === 'seeding'
+                          ? 'bg-[#a8e8c6]'
+                          : t.state === 'paused'
+                            ? 'bg-[#ffe478]'
+                            : t.state === 'error'
+                              ? 'bg-[#ffb3c1]'
+                              : 'bg-[#a4d4f7]';
+                      return (
+                        <div key={t.infohash} className="space-y-2 px-4 py-3">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="min-w-0">
+                              <Link
+                                href={`/torrent/?ih=${encodeURIComponent(t.infohash)}&m=${encodeURIComponent(t.magnetURI)}`}
+                                className="block truncate font-mono text-xs font-bold hover:text-[#2563eb]"
+                              >
+                                {t.name}
+                              </Link>
+                              <div className="font-mono text-[10px] text-[var(--ink-muted)]">
+                                {formatBytes(t.totalSize)} · {t.numPeers} peers ·{' '}
+                                {formatSpeed(t.downloadSpeed)} down / {formatSpeed(t.uploadSpeed)} up
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-1.5">
+                              <span
+                                className={`border border-[var(--ink)] px-2 py-0.5 font-mono text-[9px] font-bold uppercase ${statusStyle(
+                                  t.state
+                                )}`}
+                              >
+                                {t.state}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => togglePauseTransfer(t.infohash)}
+                                className="flex h-7 w-7 items-center justify-center border-[1.5px] border-[var(--ink)] bg-white hover:bg-[var(--paper-alt)]"
+                                aria-label={`${t.state === 'paused' ? 'Resume' : 'Pause'} ${t.name}`}
+                                title={t.state === 'paused' ? 'Resume' : 'Pause'}
+                              >
+                                {t.state === 'paused' ? (
+                                  <Play className="h-3 w-3" />
+                                ) : (
+                                  <Pause className="h-3 w-3" />
+                                )}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (!window.confirm(`Stop "${t.name}" and release its pieces?`)) return;
+                                  void stopTransfer(t.infohash).then(() =>
+                                    pushToast(`Stopped "${t.name}"`, 'info')
+                                  );
+                                }}
+                                className="flex h-7 w-7 items-center justify-center border-[1.5px] border-[var(--ink)] bg-white hover:bg-[#ffb3c1]"
+                                aria-label={`Stop ${t.name}`}
+                                title="Stop"
+                              >
+                                <Square className="h-3 w-3" />
+                              </button>
+                            </div>
+                          </div>
+                          <div className="h-2.5 overflow-hidden border-[1.5px] border-[var(--ink)] bg-white">
+                            <div className={`h-full ${accent}`} style={{ width: `${pct}%` }} />
+                          </div>
+                          <div className="flex justify-between font-mono text-[10px] text-[var(--ink-muted)]">
+                            <span>{pct}% complete</span>
+                            <span className="truncate pl-2">
+                              {truncateHash(t.infohash, 8, 6)}
+                            </span>
                           </div>
                         </div>
-                        <div className="flex items-center gap-1.5">
-                          <span
-                            className={`border border-[var(--ink)] px-2 py-0.5 font-mono text-[9px] font-bold uppercase ${statusStyle(
-                              t.status
-                            )}`}
-                          >
-                            {t.status}
-                          </span>
-                          <button
-                            type="button"
-                            className="flex h-7 w-7 items-center justify-center border-[1.5px] border-[var(--ink)] bg-white hover:bg-[var(--paper-alt)]"
-                            aria-label={`Pause ${t.name}`}
-                          >
-                            {t.status === 'paused' ? <Play className="h-3 w-3" /> : <Pause className="h-3 w-3" />}
-                          </button>
-                          <button
-                            type="button"
-                            className="flex h-7 w-7 items-center justify-center border-[1.5px] border-[var(--ink)] bg-white hover:bg-[#ffb3c1]"
-                            aria-label={`Stop ${t.name}`}
-                          >
-                            <Square className="h-3 w-3" />
-                          </button>
-                        </div>
-                      </div>
-                      <div className="h-2.5 overflow-hidden border-[1.5px] border-[var(--ink)] bg-white">
-                        <div className={`h-full ${t.accent}`} style={{ width: `${t.progress}%` }} />
-                      </div>
-                      <div className="flex justify-between font-mono text-[10px] text-[var(--ink-muted)]">
-                        <span>{t.progress}% complete</span>
-                        <span className="truncate pl-2">{t.hash}</span>
-                      </div>
-                    </div>
-                  ))}
+                      );
+                    })
+                  )}
                 </div>
               </section>
 
@@ -738,8 +904,8 @@ export default function ConsolePage() {
                     <span className="font-mono text-[9px] font-bold uppercase">LIVE</span>
                   </div>
                   <div className="space-y-2 p-4 font-mono text-[11px]">
-                    {ACTIVITY_LOG.map((line) => (
-                      <div key={line.time} className="flex items-start gap-2">
+                    {activityLines.map((line, index) => (
+                      <div key={`${line.time}-${index}`} className="flex items-start gap-2">
                         <span className="shrink-0 text-[var(--ink-muted)]">{line.time}</span>
                         <span className={line.tone}>{line.text}</span>
                       </div>
@@ -755,36 +921,48 @@ export default function ConsolePage() {
                       Session Overview
                     </h2>
                     <span className="border border-[#39ff88] px-1.5 py-0.5 font-mono text-[9px] font-bold text-[#39ff88]">
-                      UI PREVIEW
+                      LIVE
                     </span>
                   </div>
 
                   <div className="space-y-3">
                     <div>
                       <div className="mb-1 flex justify-between font-mono text-[10px] text-white/65">
-                        <span>Browser storage used</span>
-                        <span>0 B / 0 B copied</span>
+                        <span>Local library indexed</span>
+                        <span>
+                          {myFiles.length} entr{myFiles.length === 1 ? 'y' : 'ies'} ·{' '}
+                          {formatBytes(myFilesBytes)}
+                        </span>
                       </div>
                       <div className="h-2.5 border border-white/25 bg-black/50">
-                        <div className="h-full w-[2%] bg-[#39ff88]" />
+                        <div
+                          className="h-full bg-[#39ff88] transition-all"
+                          style={{ width: `${Math.min(100, myFiles.length * 10)}%` }}
+                        />
                       </div>
                     </div>
                     <div>
                       <div className="mb-1 flex justify-between font-mono text-[10px] text-white/65">
                         <span>Session uptime</span>
-                        <span>02:41:18</span>
+                        <span>{formatUptime(uptimeSec)}</span>
                       </div>
                       <div className="h-2.5 border border-white/25 bg-black/50">
-                        <div className="h-full w-[64%] bg-[#ffe478]" />
+                        <div
+                          className="h-full bg-[#ffe478] transition-all"
+                          style={{ width: `${((uptimeSec % 3600) / 3600) * 100}%` }}
+                        />
                       </div>
                     </div>
                     <div>
                       <div className="mb-1 flex justify-between font-mono text-[10px] text-white/65">
                         <span>Seeding ratio</span>
-                        <span>1.84</span>
+                        <span>{ratio.toFixed(2)}</span>
                       </div>
                       <div className="h-2.5 border border-white/25 bg-black/50">
-                        <div className="h-full w-[74%] bg-[#a4d4f7]" />
+                        <div
+                          className="h-full bg-[#a4d4f7] transition-all"
+                          style={{ width: `${Math.min(100, ratio * 50)}%` }}
+                        />
                       </div>
                     </div>
                   </div>
@@ -792,15 +970,19 @@ export default function ConsolePage() {
                   <div className="grid grid-cols-3 gap-2 font-mono text-[10px]">
                     <div className="border border-white/15 bg-black/40 p-2">
                       <div className="text-white/45">DOWN</div>
-                      <div className="mt-0.5 text-sm font-bold text-[#39ff88]">4.8 MB/s</div>
+                      <div className="mt-0.5 text-sm font-bold text-[#39ff88]">
+                        {formatSpeed(totalDown)}
+                      </div>
                     </div>
                     <div className="border border-white/15 bg-black/40 p-2">
                       <div className="text-white/45">UP</div>
-                      <div className="mt-0.5 text-sm font-bold text-[#ffe478]">1.2 MB/s</div>
+                      <div className="mt-0.5 text-sm font-bold text-[#ffe478]">
+                        {formatSpeed(totalUp)}
+                      </div>
                     </div>
                     <div className="border border-white/15 bg-black/40 p-2">
                       <div className="text-white/45">PEERS</div>
-                      <div className="mt-0.5 text-sm font-bold text-white">27</div>
+                      <div className="mt-0.5 text-sm font-bold text-white">{totalPeers}</div>
                     </div>
                   </div>
                 </section>
@@ -940,6 +1122,27 @@ export default function ConsolePage() {
                           </td>
                           <td className="px-3 py-3">
                             <div className="flex items-center justify-end gap-1.5">
+                              {file.infohash ? (
+                                <Link
+                                  href={`/torrent/?ih=${encodeURIComponent(file.infohash)}`}
+                                  className="inline-flex items-center gap-1 border-[1.5px] border-[var(--ink)] bg-white px-2 py-1 text-[10px] font-bold hover:bg-[#a4d4f7]"
+                                  aria-label={`View details for ${file.name}`}
+                                >
+                                  <Eye className="h-3 w-3" />
+                                  <span>View</span>
+                                </Link>
+                              ) : (
+                                <button
+                                  type="button"
+                                  disabled
+                                  className="inline-flex items-center gap-1 border-[1.5px] border-[var(--ink)] bg-white px-2 py-1 text-[10px] font-bold opacity-40"
+                                  title="Upload or share this file to the swarm to view details"
+                                  aria-label={`View details for ${file.name} (not available yet)`}
+                                >
+                                  <Eye className="h-3 w-3" />
+                                  <span>View</span>
+                                </button>
+                              )}
                               <button
                                 type="button"
                                 onClick={() => openEditFileModal(file)}
@@ -975,49 +1178,77 @@ export default function ConsolePage() {
               <div>
                 <h2 className="font-display text-3xl font-bold">NETWORK</h2>
                 <p className="font-mono text-[11px] text-[var(--ink-muted)]">
-                  Connection health, WebSocket trackers, and peer overview.
+                  Live WebRTC gossip mesh, tracker scrape results, and active swarm peers.
                 </p>
               </div>
 
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-                <div className="ref-tape border-[1.5px] border-[var(--ink)] bg-[#a8e8c6] p-4 shadow-[3px_3px_0px_#171717]">
+                <div
+                  className={`ref-tape border-[1.5px] border-[var(--ink)] p-4 shadow-[3px_3px_0px_#171717] ${
+                    caps.webrtc ? 'bg-[#a8e8c6]' : 'bg-[#ffb3c1]'
+                  }`}
+                >
                   <div className="flex items-center justify-between font-mono text-[9px] font-bold uppercase">
                     <span>WebRTC</span>
                     <Wifi className="h-3.5 w-3.5" />
                   </div>
-                  <div className="mt-1 font-display text-2xl font-bold">Connected</div>
-                  <div className="mt-0.5 font-mono text-[9px] text-[var(--ink-soft)]">27 peers · 8 direct</div>
+                  <div className="mt-1 font-display text-2xl font-bold">
+                    {caps.webrtc ? 'Connected' : 'Unavailable'}
+                  </div>
+                  <div className="mt-0.5 font-mono text-[9px] text-[var(--ink-soft)]">
+                    {networkPeers} gossip peer{networkPeers === 1 ? '' : 's'} · {totalPeers} swarm peer
+                    {totalPeers === 1 ? '' : 's'}
+                  </div>
                 </div>
                 <div className="ref-tape border-[1.5px] border-[var(--ink)] bg-[#a4d4f7] p-4 shadow-[3px_3px_0px_#171717]">
                   <div className="flex items-center justify-between font-mono text-[9px] font-bold uppercase">
-                    <span>DHT / Trackers</span>
+                    <span>WSS Trackers</span>
                     <Network className="h-3.5 w-3.5" />
                   </div>
-                  <div className="mt-1 font-display text-2xl font-bold">3 / 4</div>
-                  <div className="mt-0.5 font-mono text-[9px] text-[var(--ink-soft)]">WSS trackers online</div>
+                  <div className="mt-1 font-display text-2xl font-bold">
+                    {onlineTrackers} / {DEFAULT_WSS_TRACKERS.length}
+                  </div>
+                  <div className="mt-0.5 font-mono text-[9px] text-[var(--ink-soft)]">
+                    {trackedHashes.length > 0
+                      ? `${trackedHashes.length} infohash${trackedHashes.length === 1 ? '' : 'es'} probed`
+                      : 'No scrape run yet'}
+                  </div>
                 </div>
                 <div className="ref-tape border-[1.5px] border-[var(--ink)] bg-[#ffe478] p-4 shadow-[3px_3px_0px_#171717]">
                   <div className="flex items-center justify-between font-mono text-[9px] font-bold uppercase">
-                    <span>NAT Type</span>
+                    <span>Gossip Mesh</span>
                     <ShieldCheck className="h-3.5 w-3.5" />
                   </div>
-                  <div className="mt-1 font-display text-2xl font-bold">Full Cone</div>
-                  <div className="mt-0.5 font-mono text-[9px] text-[var(--ink-soft)]">STUN reachable</div>
+                  <div className="mt-1 font-display text-2xl font-bold">{networkPeers}</div>
+                  <div className="mt-0.5 font-mono text-[9px] text-[var(--ink-soft)]">
+                    {entries.length} feed entr{entries.length === 1 ? 'y' : 'ies'} synced
+                  </div>
                 </div>
               </div>
 
               <div className="ref-card-static">
-                <div className="flex items-center justify-between border-b-[1.5px] border-[var(--ink)] bg-[#fff6cf] px-4 py-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b-[1.5px] border-[var(--ink)] bg-[#fff6cf] px-4 py-2.5">
                   <h3 className="inline-flex items-center gap-2 font-display text-xl font-bold">
                     <Radio className="h-4 w-4" />
                     WebSocket Trackers
                   </h3>
-                  <span className="font-mono text-[9px] font-bold uppercase text-[var(--ink-muted)]">
-                    4 configured
-                  </span>
+                  <div className="flex items-center gap-2">
+                    <span className="font-mono text-[9px] font-bold uppercase text-[var(--ink-muted)]">
+                      {DEFAULT_WSS_TRACKERS.length} configured
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => void handleScrapeNow()}
+                      disabled={isScraping || trackedHashes.length === 0}
+                      className="ref-btn-dark inline-flex items-center gap-1.5 px-2.5 py-1 font-mono text-[10px] font-bold uppercase disabled:cursor-not-allowed disabled:opacity-45"
+                    >
+                      <RefreshCw className={`h-3 w-3 ${isScraping ? 'animate-spin' : ''}`} />
+                      <span>{isScraping ? 'Scraping…' : 'Scrape Now'}</span>
+                    </button>
+                  </div>
                 </div>
                 <div className="divide-y divide-[var(--paper-line)]">
-                  {TRACKERS.map((tracker) => (
+                  {trackerStatuses.map((tracker) => (
                     <div
                       key={tracker.url}
                       className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 font-mono text-[11px]"
@@ -1025,54 +1256,83 @@ export default function ConsolePage() {
                       <div className="flex min-w-0 items-center gap-2">
                         <span
                           className={`h-2 w-2 shrink-0 rounded-full border border-[var(--ink)] ${
-                            tracker.status === 'online' ? 'bg-[#22c55e]' : 'bg-[#ef4444]'
+                            tracker.status === 'online'
+                              ? 'bg-[#22c55e]'
+                              : tracker.status === 'idle'
+                                ? 'bg-[#f59e0b]'
+                                : 'bg-[#ef4444]'
                           }`}
                         />
                         <span className="truncate">{tracker.url}</span>
                       </div>
                       <div className="flex items-center gap-3 text-[10px] text-[var(--ink-muted)]">
-                        <span>{tracker.peers} peers</span>
-                        <span>{tracker.latency}</span>
+                        <span>
+                          {tracker.probes > 0
+                            ? `${tracker.seeders} seeders · ${tracker.leechers} leechers`
+                            : 'not probed'}
+                        </span>
                         <span
                           className={`border border-[var(--ink)] px-1.5 py-0.5 font-bold uppercase ${statusStyle(
                             tracker.status
                           )}`}
                         >
-                          {tracker.status}
+                          {tracker.status === 'online'
+                            ? `online (${tracker.ok}/${tracker.probes})`
+                            : tracker.status}
                         </span>
                       </div>
                     </div>
                   ))}
                 </div>
+                {trackedHashes.length === 0 && (
+                  <p className="border-t border-[var(--paper-line)] px-4 py-3 font-mono text-[10px] text-[var(--ink-muted)]">
+                    Tracker status probes the latest scraped feed entries. Add or sync a torrent in
+                    the Community Feed to populate scrape results.
+                  </p>
+                )}
               </div>
 
               <div className="ref-card-static p-4">
-                <h3 className="mb-3 inline-flex items-center gap-2 font-display text-xl font-bold">
-                  <Users className="h-4 w-4" />
-                  Connected Peers
-                </h3>
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  {[
-                    { id: 'peer-7f3a…c2d1', region: 'Frankfurt, DE', rate: '1.4 MB/s', pieces: 84 },
-                    { id: 'peer-b91e…48aa', region: 'Toronto, CA', rate: '980 KB/s', pieces: 63 },
-                    { id: 'peer-2c04…9f77', region: 'Tokyo, JP', rate: '640 KB/s', pieces: 47 },
-                    { id: 'peer-e56d…10be', region: 'Sydney, AU', rate: '310 KB/s', pieces: 22 },
-                  ].map((peer) => (
-                    <div
-                      key={peer.id}
-                      className="flex items-center justify-between gap-3 border-[1.5px] border-[var(--ink)] bg-[#faf9f5] px-3 py-2.5 font-mono text-[10px]"
-                    >
-                      <div>
-                        <div className="font-bold">{peer.id}</div>
-                        <div className="text-[var(--ink-muted)]">{peer.region}</div>
-                      </div>
-                      <div className="text-right">
-                        <div className="font-bold">{peer.rate}</div>
-                        <div className="text-[var(--ink-muted)]">{peer.pieces} pieces</div>
-                      </div>
-                    </div>
-                  ))}
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="inline-flex items-center gap-2 font-display text-xl font-bold">
+                    <Users className="h-4 w-4" />
+                    Active Swarms ({transfers.length})
+                  </h3>
+                  <Link
+                    href="/swarm"
+                    className="font-mono text-[10px] font-bold underline underline-offset-2 hover:text-[#2563eb]"
+                  >
+                    Explore Swarm →
+                  </Link>
                 </div>
+                {transfers.length === 0 ? (
+                  <p className="border-[1.5px] border-dashed border-[var(--ink)]/30 bg-[#faf9f5] px-4 py-6 text-center font-mono text-[11px] text-[var(--ink-muted)]">
+                    No active swarms in this tab. Start a download or contribute seeds from the
+                    Community Feed to see live peers here.
+                  </p>
+                ) : (
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    {transfers.map((t) => (
+                      <div
+                        key={t.infohash}
+                        className="flex items-center justify-between gap-3 border-[1.5px] border-[var(--ink)] bg-[#faf9f5] px-3 py-2.5 font-mono text-[10px]"
+                      >
+                        <div className="min-w-0">
+                          <div className="truncate font-bold">{t.name}</div>
+                          <div className="truncate text-[var(--ink-muted)]">
+                            {truncateHash(t.infohash, 8, 6)} · {t.state}
+                          </div>
+                        </div>
+                        <div className="shrink-0 text-right">
+                          <div className="font-bold">{t.numPeers} peer{t.numPeers === 1 ? '' : 's'}</div>
+                          <div className="text-[var(--ink-muted)]">
+                            ↓ {formatSpeed(t.downloadSpeed)} · ↑ {formatSpeed(t.uploadSpeed)}
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             </section>
           )}
@@ -1082,8 +1342,7 @@ export default function ConsolePage() {
               <div>
                 <h2 className="font-display text-3xl font-bold">CONSOLE SETTINGS</h2>
                 <p className="font-mono text-[11px] text-[var(--ink-muted)]">
-                  Preferences and limits for your local node. Local storage location is live;
-                  other controls are preview-only for now.
+                  Live node configuration and maintenance actions for this browser tab.
                 </p>
               </div>
 
@@ -1097,7 +1356,9 @@ export default function ConsolePage() {
                       <div className="font-mono text-xs font-bold">Default Save &amp; Seed Location</div>
                       <div className="mt-0.5 font-mono text-[10px] text-[var(--ink-muted)]">
                         Local folder for saving torrents and reading/writing pieces while seeding,
-                        leeching, or contributing. Suggested name: {DEFAULT_SAVE_LOCATION_NAME}.
+                        leeching, or contributing. Completed downloads auto-save under{' '}
+                        <code className="font-bold text-[var(--ink)]">&lt;infohash&gt;/</code>.
+                        Suggested name: {DEFAULT_SAVE_LOCATION_NAME}.
                       </div>
                     </div>
                   </div>
@@ -1161,75 +1422,104 @@ export default function ConsolePage() {
               </div>
 
               <div className="ref-card-static divide-y divide-[var(--paper-line)]">
-                {[
-                  {
-                    icon: Download,
-                    title: 'Max Download Speed',
-                    desc: 'Limit incoming transfer bandwidth in this tab.',
-                    control: 'Unlimited',
-                    bg: 'bg-[#a4d4f7]',
-                  },
-                  {
-                    icon: ArrowUpToLine,
-                    title: 'Max Upload Speed',
-                    desc: 'Cap seeding upload speed to keep browsing snappy.',
-                    control: '1.5 MB/s',
-                    bg: 'bg-[#a8e8c6]',
-                  },
-                  {
-                    icon: HardDrive,
-                    title: 'Zero-Copy Local Seeding',
-                    desc: 'Stream piece hashes from original disk files via FS handles.',
-                    control: 'Enabled',
-                    bg: 'bg-[#ffe478]',
-                  },
-                  {
-                    icon: ShieldCheck,
-                    title: 'Blacklist Protection',
-                    desc: 'Check infohashes before publishing public listings.',
-                    control: 'Enabled',
-                    bg: 'bg-[#d6c8ff]',
-                  },
-                  {
-                    icon: Clock,
-                    title: 'Auto-Pause Inactive Seeds',
-                    desc: 'Pause seeding when no peers request pieces for a while.',
-                    control: '30 min',
-                    bg: 'bg-[#f6b3cf]',
-                  },
-                ].map((setting) => {
-                  const Icon = setting.icon;
-                  return (
-                    <div
-                      key={setting.title}
-                      className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5"
-                    >
-                      <div className="flex items-start gap-3">
-                        <span
-                          className={`flex h-8 w-8 shrink-0 items-center justify-center border-[1.5px] border-[var(--ink)] ${setting.bg}`}
-                        >
-                          <Icon className="h-4 w-4" />
-                        </span>
-                        <div>
-                          <div className="font-mono text-xs font-bold">{setting.title}</div>
-                          <div className="mt-0.5 font-mono text-[10px] text-[var(--ink-muted)]">
-                            {setting.desc}
-                          </div>
-                        </div>
+                <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5">
+                  <div className="flex items-start gap-3">
+                    <span className="flex h-8 w-8 shrink-0 items-center justify-center border-[1.5px] border-[var(--ink)] bg-[#d6c8ff]">
+                      <ShieldCheck className="h-4 w-4" />
+                    </span>
+                    <div>
+                      <div className="font-mono text-xs font-bold">Blacklist Protection</div>
+                      <div className="mt-0.5 font-mono text-[10px] text-[var(--ink-muted)]">
+                        {blacklist
+                          ? `${blacklist.document.entries.length} blocked infohash${blacklist.document.entries.length === 1 ? '' : 'es'} · mode: ${blacklist.mode}`
+                          : 'Blacklist not loaded yet'}
                       </div>
-                      <span className="border-[1.5px] border-[var(--ink)] bg-white px-2.5 py-1 font-mono text-[10px] font-bold shadow-[2px_2px_0px_#171717]">
-                        {setting.control}
-                      </span>
                     </div>
-                  );
-                })}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void handleRefreshBlacklist()}
+                    disabled={blacklistLoading}
+                    className="ref-btn-light inline-flex items-center gap-1.5 px-3 py-1.5 font-mono text-[10px] font-bold uppercase disabled:cursor-not-allowed disabled:opacity-45"
+                  >
+                    <RefreshCw className={`h-3 w-3 ${blacklistLoading ? 'animate-spin' : ''}`} />
+                    <span>{blacklistLoading ? 'Syncing…' : 'Refresh'}</span>
+                  </button>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5">
+                  <div className="flex items-start gap-3">
+                    <span className="flex h-8 w-8 shrink-0 items-center justify-center border-[1.5px] border-[var(--ink)] bg-[#a4d4f7]">
+                      <Network className="h-4 w-4" />
+                    </span>
+                    <div>
+                      <div className="font-mono text-xs font-bold">Tracker Scraping</div>
+                      <div className="mt-0.5 font-mono text-[10px] text-[var(--ink-muted)]">
+                        {trackedHashes.length} infohash{trackedHashes.length === 1 ? '' : 'es'} in
+                        feed · {onlineTrackers}/{DEFAULT_WSS_TRACKERS.length} trackers responding
+                      </div>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void handleScrapeNow()}
+                    disabled={isScraping || trackedHashes.length === 0}
+                    className="ref-btn-light inline-flex items-center gap-1.5 px-3 py-1.5 font-mono text-[10px] font-bold uppercase disabled:cursor-not-allowed disabled:opacity-45"
+                  >
+                    <RefreshCw className={`h-3 w-3 ${isScraping ? 'animate-spin' : ''}`} />
+                    <span>{isScraping ? 'Scraping…' : 'Scrape Now'}</span>
+                  </button>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5">
+                  <div className="flex items-start gap-3">
+                    <span className="flex h-8 w-8 shrink-0 items-center justify-center border-[1.5px] border-[var(--ink)] bg-[#a8e8c6]">
+                      <Radio className="h-4 w-4" />
+                    </span>
+                    <div>
+                      <div className="font-mono text-xs font-bold">Community Feed Sync</div>
+                      <div className="mt-0.5 font-mono text-[10px] text-[var(--ink-muted)]">
+                        {entries.length} feed entr{entries.length === 1 ? 'y' : 'ies'} ·{' '}
+                        {networkPeers} gossip peer{networkPeers === 1 ? '' : 's'} online
+                      </div>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void handleRefreshFeed()}
+                    disabled={isLoadingFeed}
+                    className="ref-btn-light inline-flex items-center gap-1.5 px-3 py-1.5 font-mono text-[10px] font-bold uppercase disabled:cursor-not-allowed disabled:opacity-45"
+                  >
+                    <RefreshCw className={`h-3 w-3 ${isLoadingFeed ? 'animate-spin' : ''}`} />
+                    <span>{isLoadingFeed ? 'Refreshing…' : 'Refresh Feed'}</span>
+                  </button>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5">
+                  <div className="flex items-start gap-3">
+                    <span className="flex h-8 w-8 shrink-0 items-center justify-center border-[1.5px] border-[var(--ink)] bg-[#ffe478]">
+                      <Cpu className="h-4 w-4" />
+                    </span>
+                    <div>
+                      <div className="font-mono text-xs font-bold">Browser Capabilities</div>
+                      <div className="mt-0.5 font-mono text-[10px] text-[var(--ink-muted)]">
+                        WebRTC {caps.webrtc ? 'ready' : 'missing'} · FS Access{' '}
+                        {caps.fsAccess ? 'ready' : 'unsupported'} · Save-folder gate{' '}
+                        {REQUIRE_SAVE_LOCATION ? 'enabled' : 'disabled'}
+                      </div>
+                    </div>
+                  </div>
+                  <span className="border-[1.5px] border-[var(--ink)] bg-white px-2.5 py-1 font-mono text-[10px] font-bold shadow-[2px_2px_0px_#171717]">
+                    {caps.webrtc && caps.fsAccess ? 'All available' : 'Limited'}
+                  </span>
+                </div>
               </div>
 
               <div className="flex items-start gap-2.5 border-[1.5px] border-[var(--ink)] bg-[#fff6cf] px-4 py-3 font-mono text-[11px] shadow-[3px_3px_0px_#171717]">
                 <Cpu className="mt-0.5 h-4 w-4 shrink-0" />
                 <span>
-                  Console dashboard is currently a UI preview. Live wiring for transfers, storage, and
-                  settings will be connected in a later update.
+                  Console panels are wired to live browser state. Transfer limits are not throttled —
+                  WebTorrent uses the browser connection defaults.
                 </span>
               </div>
             </section>
@@ -1238,7 +1528,7 @@ export default function ConsolePage() {
           <div className="flex flex-wrap items-center justify-between gap-2 border-t-[1.5px] border-dashed border-[var(--ink)]/25 pt-4 font-mono text-[10px] text-[var(--ink-muted)]">
             <span className="inline-flex items-center gap-1.5">
               <CheckCircle2 className="h-3.5 w-3.5 text-[#16a34a]" />
-              Transfers, My Files, and local save folder are live; network stats and overview cards are sample preview data.
+              Overview, transfers, My Files, network, and settings are all wired to live browser state.
             </span>
             <Link href="/swarm" className="font-bold text-[var(--ink)] underline underline-offset-2 hover:text-[#2563eb]">
               Go to Swarm →
@@ -1443,6 +1733,11 @@ export default function ConsolePage() {
               <li>
                 • FTorrent stores only a lightweight folder handle reference in IndexedDB, never
                 copied file bytes.
+              </li>
+              <li>
+                • Completed downloads are auto-saved inside an{' '}
+                <code className="font-bold text-[var(--ink)]">&lt;infohash&gt;/</code> subfolder
+                while folder access is granted.
               </li>
               <li>
                 • Default folder suggestion:{' '}
