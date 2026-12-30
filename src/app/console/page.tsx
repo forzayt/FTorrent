@@ -55,6 +55,7 @@ import {
 import { buildShareLink } from '@/lib/share-link';
 import {
   deleteMyFile,
+  deleteMyFilesByInfohash,
   getAllLocalHandles,
   getAllMyFiles,
   getLocalPublicEntries,
@@ -551,19 +552,25 @@ export default function ConsolePage() {
   const confirmDeleteFile = async () => {
     if (!deleteFileTarget || deletingFileId) return;
     const file = deleteFileTarget;
+    const ih = file.infohash?.toLowerCase();
     setDeletingFileId(file.id);
     try {
-      if (file.infohash) {
-        const ih = file.infohash.toLowerCase();
-        if (transfers.some((t) => t.infohash.toLowerCase() === ih)) {
-          await stopTransfer(ih);
-        }
+      if (ih) {
         await removeLocalArtifacts(ih);
       }
       await deleteMyFile(file.id);
-      setMyFiles((prev) => prev.filter((f) => f.id !== file.id));
+      if (ih) {
+        await deleteMyFilesByInfohash(ih);
+      }
+      setMyFiles((prev) =>
+        prev.filter(
+          (f) =>
+            f.id !== file.id &&
+            !(ih && f.infohash?.toLowerCase() === ih)
+        )
+      );
       setDeleteFileTarget(null);
-      pushToast(`Removed "${file.name}" from My Files`, 'info');
+      pushToast(`Deleted "${file.name}" and its local swarm data`, 'info');
     } catch (err) {
       pushToast(err instanceof Error ? err.message : 'Delete failed', 'error');
     } finally {

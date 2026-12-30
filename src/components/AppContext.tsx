@@ -13,6 +13,7 @@ import type {
 import {
   DEFAULT_WSS_TRACKERS,
   LOW_SEED_THRESHOLD,
+  STORAGE_KEYS,
 } from '@/lib/constants';
 import {
   checkInfohashBlacklist,
@@ -78,6 +79,36 @@ function mergeEntriesByHash(
   return Array.from(map.values()).sort(
     (a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)
   );
+}
+
+function readDeletedFeedHashes(): Set<string> {
+  if (typeof window === 'undefined') return new Set();
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEYS.deletedFeedHashes);
+    if (!raw) return new Set();
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return new Set();
+    return new Set(
+      parsed
+        .filter((item): item is string => typeof item === 'string' && item.length > 0)
+        .map((item) => item.toLowerCase())
+        .slice(-200)
+    );
+  } catch {
+    return new Set();
+  }
+}
+
+function persistDeletedFeedHashes(hashes: Set<string>): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(
+      STORAGE_KEYS.deletedFeedHashes,
+      JSON.stringify(Array.from(hashes).slice(-200))
+    );
+  } catch {
+    // Ignore storage quota errors
+  }
 }
 
 interface AppContextValue {
@@ -184,6 +215,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const browserDownloadedRef = useRef<Set<string>>(new Set());
   const seedingHashesRef = useRef<Set<string>>(new Set());
   const networkHashesRef = useRef<Set<string>>(new Set());
+  const deletedFeedHashesRef = useRef<Set<string> | null>(null);
+
+  const getDeletedFeedHashes = useCallback((): Set<string> => {
+    if (!deletedFeedHashesRef.current) {
+      deletedFeedHashesRef.current = readDeletedFeedHashes();
+    }
+    return deletedFeedHashesRef.current;
+  }, []);
 
   const pushToast = useCallback((message: string, tone: ToastItem['tone'] = 'info') => {
     const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
@@ -293,12 +332,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const refreshFeed = useCallback(async () => {
     setIsLoadingFeed(true);
     try {
-      const [locals, privs, handles, cachedNetwork] = await Promise.all([
+      const [localsRaw, privsRaw, handlesRaw, cachedNetworkRaw] = await Promise.all([
         getLocalPublicEntries(),
         getPrivateHistoryEntries(),
         getAllLocalHandles(),
         getNetworkEntries(),
       ]);
+      const deleted = getDeletedFeedHashes();
+      const isDeleted = (infohash: string) =>
+        deleted.has(infohash.toLowerCase());
+      const locals = localsRaw.filter((e) => !isDeleted(e.infohash));
+      const privs = privsRaw.filter((e) => !isDeleted(e.infohash));
+      const handles = handlesRaw.filter((h) => !isDeleted(h.infohash));
+      const cachedNetwork = cachedNetworkRaw.filter((e) => !isDeleted(e.infohash));
       setLocalEntries(locals);
       setPrivateHistory(privs.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)));
       setLocalHandles(handles.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)));
@@ -320,7 +366,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     } finally {
       setIsLoadingFeed(false);
     }
-  }, [scrapeHashes]);
+  }, [getDeletedFeedHashes, scrapeHashes]);
 
   useEffect(() => {
     setCaps({
@@ -578,11 +624,31 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     let client: GossipClient | null = null;
 
     const boot = async () => {
-      const [cached, localPublic] = await Promise.all([
+      const [cachedRaw, localPublicRaw] = await Promise.all([
         getNetworkEntries(),
         getLocalPublicEntries(),
       ]);
       if (cancelled) return;
+
+      const deleted = getDeletedFeedHashes();
+      const isDeleted = (infohash: string) => deleted.has(infohash.toLowerCase());
+      const cached = cachedRaw.filter((e) => !isDeleted(e.infohash));
+      const localPublic = localPublicRaw.filter((e) => !isDeleted(e.infohash));
+
+      const staleNetwork = cachedRaw.filter((e) => isDeleted(e.infohash));
+      if (staleNetwork.length > 0) {
+        void Promise.all(staleNetwork.map((e) => deleteNetworkEntry(e.infohash)));
+      }
+      const staleLocal = localPublicRaw.filter((e) => isDeleted(e.infohash));
+      if (staleLocal.length > 0) {
+        void Promise.all(
+          staleLocal.flatMap((e) => [
+            deleteLocalPublicEntry(e.infohash),
+            deletePrivateHistoryEntry(e.infohash),
+            deleteLocalHandles(e.infohash),
+          ])
+        );
+      }
 
       if (cached.length > 0) {
         setNetworkEntries((prev) => mergeEntriesByHash(prev, cached));
@@ -592,9 +658,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         // Include our own public entries so they are re-announced to peers after a reload.
         initialEntries: mergeEntriesByHash(cached, localPublic),
         acceptEntry: (entry) =>
-          !checkInfohashBlacklist(entry.infohash, blacklistRef.current),
-        onEntries: (fresh) => {
-          if (cancelled || fresh.length === 0) return;
+          !checkInfohashBlacklist(entry.infohash, blacklistRef.current) &&
+          !getDeletedFeedHashes().has(entry.infohash.toLowerCase()),
+        onEntries: (freshRaw) => {
+          if (cancelled || freshRaw.length === 0) return;
+          const deletedNow = getDeletedFeedHashes();
+          const fresh = freshRaw.filter(
+            (entry) => !deletedNow.has(entry.infohash.toLowerCase())
+          );
+          if (fresh.length === 0) return;
           setNetworkEntries((prev) => mergeEntriesByHash(prev, fresh));
           void saveNetworkEntries(fresh);
           void scrapeHashes(fresh.map((e) => e.infohash));
@@ -623,7 +695,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       gossipRef.current = null;
       client?.stop();
     };
-  }, [pushToast, scrapeHashes]);
+  }, [getDeletedFeedHashes, pushToast, scrapeHashes]);
 
   // Merge network gossip entries + local public entries (deduplicated, local overrides, newest first)
   const entries = useMemo(() => {
@@ -642,10 +714,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const ih = item.infohash.toLowerCase();
       map.set(ih, { ...item, infohash: ih, hasLocalHandles: handleSet.has(ih) });
     }
+    const deleted = getDeletedFeedHashes();
     return Array.from(map.values())
-      .filter((item) => item.visibility === 'public')
+      .filter(
+        (item) =>
+          item.visibility === 'public' &&
+          !deleted.has(item.infohash.toLowerCase())
+      )
       .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
-  }, [networkEntries, localEntries, localHandles]);
+  }, [networkEntries, localEntries, localHandles, getDeletedFeedHashes]);
 
   const checkBlacklist = useCallback(
     (infohash: string) => checkInfohashBlacklist(infohash, blacklist),
@@ -660,6 +737,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         pushToast(`Blocked from public feed: ${hit.category}`, 'error');
         return { ok: false as const, blockedBy: hit };
       }
+      const restoredDeleted = getDeletedFeedHashes();
+      if (restoredDeleted.delete(entry.infohash.toLowerCase())) {
+        persistDeletedFeedHashes(restoredDeleted);
+      }
       await savePublicEntry(entry);
       const locals = await getLocalPublicEntries();
       setLocalEntries(locals);
@@ -673,14 +754,21 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       );
       return { ok: true as const };
     },
-    [blacklist, pushToast, refreshBlacklist]
+    [blacklist, getDeletedFeedHashes, pushToast, refreshBlacklist]
   );
 
-  const recordPrivateEntry = useCallback(async (entry: TorrentEntry) => {
-    await savePrivateHistoryEntry(entry);
-    const privs = await getPrivateHistoryEntries();
-    setPrivateHistory(privs.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)));
-  }, []);
+  const recordPrivateEntry = useCallback(
+    async (entry: TorrentEntry) => {
+      const restoredDeleted = getDeletedFeedHashes();
+      if (restoredDeleted.delete(entry.infohash.toLowerCase())) {
+        persistDeletedFeedHashes(restoredDeleted);
+      }
+      await savePrivateHistoryEntry(entry);
+      const privs = await getPrivateHistoryEntries();
+      setPrivateHistory(privs.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)));
+    },
+    [getDeletedFeedHashes]
+  );
 
   const removeLocalEntry = useCallback(
     async (infohash: string) => {
@@ -706,32 +794,58 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [pushToast]
   );
 
-  const removeLocalArtifacts = useCallback(async (infohash: string) => {
-    const ih = infohash.trim().toLowerCase();
-    if (!ih) return;
-    await Promise.all([
-      deleteLocalPublicEntry(ih),
-      deletePrivateHistoryEntry(ih),
-      deleteLocalHandles(ih),
-      deleteNetworkEntry(ih),
-    ]);
-    gossipRef.current?.remove(ih);
-    setNetworkEntries((prev) =>
-      prev.filter((entry) => entry.infohash.toLowerCase() !== ih)
-    );
-    const [locals, privs, handles] = await Promise.all([
-      getLocalPublicEntries(),
-      getPrivateHistoryEntries(),
-      getAllLocalHandles(),
-    ]);
-    setLocalEntries(locals);
-    setPrivateHistory(
-      privs.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
-    );
-    setLocalHandles(
-      handles.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
-    );
-  }, []);
+  const removeLocalArtifacts = useCallback(
+    async (infohash: string) => {
+      const ih = infohash.trim().toLowerCase();
+      if (!ih) return;
+
+      const deleted = getDeletedFeedHashes();
+      deleted.add(ih);
+      persistDeletedFeedHashes(deleted);
+
+      if (getLiveTorrentInstance(ih)) {
+        try {
+          await removeTransfer(ih);
+        } catch {
+          // ignore transfer cleanup errors
+        }
+      }
+
+      await Promise.all([
+        deleteLocalPublicEntry(ih),
+        deletePrivateHistoryEntry(ih),
+        deleteLocalHandles(ih),
+        deleteNetworkEntry(ih),
+      ]);
+      gossipRef.current?.remove(ih);
+      setNetworkEntries((prev) =>
+        prev.filter((entry) => entry.infohash.toLowerCase() !== ih)
+      );
+      setSwarmMap((prev) => {
+        if (!(ih in prev)) return prev;
+        const next = { ...prev };
+        delete next[ih];
+        return next;
+      });
+      const [locals, privs, handles] = await Promise.all([
+        getLocalPublicEntries(),
+        getPrivateHistoryEntries(),
+        getAllLocalHandles(),
+      ]);
+      setLocalEntries(locals.filter((e) => e.infohash.toLowerCase() !== ih));
+      setPrivateHistory(
+        privs
+          .filter((e) => e.infohash.toLowerCase() !== ih)
+          .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
+      );
+      setLocalHandles(
+        handles
+          .filter((h) => h.infohash.toLowerCase() !== ih)
+          .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
+      );
+    },
+    [getDeletedFeedHashes]
+  );
 
   const persistHandleRecord = useCallback(async (record: SavedHandleRecord) => {
     await saveLocalHandles(record);

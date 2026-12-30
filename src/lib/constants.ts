@@ -40,6 +40,7 @@ export const STORAGE_KEYS = {
   blacklistCache: 'ftorrent:blacklist-cache',
   customTrackers: 'ftorrent:custom-trackers',
   lowSeedThreshold: 'ftorrent:low-seed-threshold',
+  deletedFeedHashes: 'ftorrent:deleted-feed-hashes',
 } as const;
 
 export const CATEGORY_LABELS: Record<string, string> = {

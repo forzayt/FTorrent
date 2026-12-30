@@ -202,6 +202,22 @@ export async function deleteMyFile(id: string): Promise<void> {
   await db.delete('my_files', id);
 }
 
+export async function deleteMyFilesByInfohash(infohash: string): Promise<void> {
+  const ih = infohash.trim().toLowerCase();
+  if (!ih) return;
+  const dbp = getDB();
+  if (!dbp) return;
+  const db = await dbp;
+  const all = await db.getAll('my_files');
+  const matches = all.filter((f) => f.infohash?.toLowerCase() === ih);
+  if (matches.length === 0) return;
+  const tx = db.transaction('my_files', 'readwrite');
+  for (const record of matches) {
+    void tx.store.delete(record.id);
+  }
+  await tx.done;
+}
+
 export async function savePrivateHistoryEntry(entry: TorrentEntry): Promise<void> {
   const dbp = getDB();
   if (!dbp) return;

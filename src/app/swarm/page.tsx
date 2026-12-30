@@ -56,8 +56,6 @@ export default function SwarmPage() {
     });
   }, [entries, swarmMap, liveSeedingHashes]);
 
-  const hiddenDeadCount = entries.length - liveEntries.length;
-
   const lowSeedCount = useMemo(() => {
     return liveEntries.filter((e) => {
       const s = swarmMap[e.infohash.toLowerCase()];
@@ -163,18 +161,6 @@ export default function SwarmPage() {
         </button>
       </div>
 
-      {hiddenDeadCount > 0 && !isScraping && !isLoadingFeed && (
-        <div className="flex items-center gap-2 border-[1.5px] border-dashed border-[var(--ink)]/40 bg-[#faf9f5] px-3 py-2 font-mono text-[10px] text-[var(--ink-muted)]">
-          <HardDrive className="h-3.5 w-3.5 shrink-0" />
-          <span>
-            {hiddenDeadCount} torrent{hiddenDeadCount === 1 ? '' : 's'} hidden — no live seeder.
-            Only torrents with at least 1 live seed are shown.{' '}
-            <strong className="text-[var(--ink)]">Refresh Swarm</strong> cleans confirmed dead
-            network entries from the feed.
-          </span>
-        </div>
-      )}
-
       {/* Slanted Folder-Tab Filters */}
       <div className="flex flex-wrap items-end gap-1 border-b-[1.5px] border-[var(--ink)]">
         {tabOptions.map((opt) => {
@@ -260,7 +246,7 @@ export default function SwarmPage() {
             {tab === 'low-seed'
               ? 'No live torrents currently report low seed counts from responding WebSocket trackers. Try clicking Refresh Swarm.'
               : liveEntries.length === 0
-              ? 'No torrents with at least 1 live seeder right now. Dead or zero-seed torrents are hidden — click Refresh Swarm to clean them up.'
+              ? 'No torrents with at least 1 live seeder right now.'
               : 'Adjust your search or tab filter, or share local files to create a new torrent.'}
           </p>
           <div className="mt-4 flex justify-center gap-2">
