@@ -36,7 +36,10 @@ import TransfersPage from '@/app/transfers/page';
 import { DEFAULT_SAVE_LOCATION_NAME, REQUIRE_SAVE_LOCATION } from '@/lib/constants';
 import {
   deleteMyFile,
+  getAllLocalHandles,
   getAllMyFiles,
+  getLocalPublicEntries,
+  getPrivateHistoryEntries,
   saveMyFile,
 } from '@/lib/storage';
 import { formatBytes } from '@/lib/format';
@@ -235,8 +238,87 @@ export default function ConsolePage() {
     let cancelled = false;
     const load = async () => {
       try {
-        const files = await getAllMyFiles();
-        if (!cancelled) setMyFiles(sortFiles(files));
+        const [files, locals, privates, handles] = await Promise.all([
+          getAllMyFiles(),
+          getLocalPublicEntries(),
+          getPrivateHistoryEntries(),
+          getAllLocalHandles(),
+        ]);
+        if (cancelled) return;
+
+        // Backfill entries uploaded to the swarm before My Files existed
+        // (or created elsewhere) so they appear in the console library.
+        const knownHashes = new Set(
+          files.map((f) => f.infohash?.toLowerCase()).filter(Boolean) as string[]
+        );
+        const knownKeys = new Set(files.map((f) => `${f.name.toLowerCase()}|${f.size}`));
+        const handleByHash = new Map(
+          handles.map((h) => [h.infohash.toLowerCase(), h] as const)
+        );
+        const now = new Date().toISOString();
+        const additions: MyFileRecord[] = [];
+
+        const considerEntry = (
+          entry: {
+            infohash: string;
+            name: string;
+            size: number;
+            visibility?: TorrentVisibility;
+            createdAt?: string;
+          },
+          fallbackVisibility: TorrentVisibility
+        ) => {
+          const ih = entry.infohash.toLowerCase();
+          const key = `${entry.name.toLowerCase()}|${entry.size}`;
+          if (knownHashes.has(ih) || knownKeys.has(key)) return;
+          knownHashes.add(ih);
+          knownKeys.add(key);
+          const handle = handleByHash.get(ih);
+          const isFolder = handle?.kind === 'directory';
+          const stamp = entry.createdAt || now;
+          additions.push({
+            id: makeLibraryId(),
+            infohash: ih,
+            name: entry.name,
+            size: entry.size,
+            type: isFolder ? 'FOLDER' : inferFileType(entry.name),
+            kind: isFolder ? 'folder' : 'file',
+            fileCount: handle?.fileCount,
+            visibility: entry.visibility || fallbackVisibility,
+            status: handle ? 'Seeding' : 'Idle',
+            createdAt: stamp,
+            updatedAt: stamp,
+          });
+        };
+
+        locals.forEach((entry) => considerEntry(entry, 'public'));
+        privates.forEach((entry) => considerEntry(entry, 'private'));
+        handles.forEach((handle) => {
+          const ih = handle.infohash.toLowerCase();
+          const key = `${handle.name.toLowerCase()}|${handle.totalSize}`;
+          if (knownHashes.has(ih) || knownKeys.has(key)) return;
+          knownHashes.add(ih);
+          knownKeys.add(key);
+          const stamp = handle.createdAt || now;
+          additions.push({
+            id: makeLibraryId(),
+            infohash: ih,
+            name: handle.name,
+            size: handle.totalSize,
+            type: handle.kind === 'directory' ? 'FOLDER' : inferFileType(handle.name),
+            kind: handle.kind === 'directory' ? 'folder' : 'file',
+            fileCount: handle.fileCount,
+            visibility: handle.visibility,
+            status: 'Seeding',
+            createdAt: stamp,
+            updatedAt: stamp,
+          });
+        });
+
+        for (const record of additions) {
+          await saveMyFile(record);
+        }
+        if (!cancelled) setMyFiles(sortFiles([...files, ...additions]));
       } finally {
         if (!cancelled) setLibraryLoading(false);
       }
@@ -832,6 +914,7 @@ export default function ConsolePage() {
                                   {isFolder && file.fileCount
                                     ? `FOLDER · ${file.fileCount} file${file.fileCount === 1 ? '' : 's'}`
                                     : file.type}
+                                  {file.infohash ? ` · ${file.infohash.slice(0, 8)}…${file.infohash.slice(-4)}` : ''}
                                 </div>
                               </div>
                             </div>

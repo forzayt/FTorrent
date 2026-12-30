@@ -138,6 +138,8 @@ export type MyFileStatus = 'Seeding' | 'Idle' | 'Active';
 
 export interface MyFileRecord {
   id: string;
+  /** Links the library row to its torrent entry / local handle when known. */
+  infohash?: string;
   name: string;
   size: number;
   type: string;
