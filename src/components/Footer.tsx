@@ -2,12 +2,12 @@
 
 import React from 'react';
 import Link from 'next/link';
-import { ExternalLink, Shield, Terminal } from 'lucide-react';
+import { ExternalLink, Terminal } from 'lucide-react';
 import { DEFAULT_REPO_URL } from '@/lib/constants';
 import { useApp } from './AppContext';
 
 export function Footer() {
-  const { caps, blacklist } = useApp();
+  const { caps } = useApp();
 
   return (
     <footer className="mt-16 border-t-[1.5px] border-[var(--ink)] bg-[#f3f0e5]">
@@ -28,13 +28,6 @@ export function Footer() {
         </div>
 
         <div className="flex flex-wrap items-center gap-3 font-mono text-[11px] font-semibold text-[var(--ink)]">
-          <Link
-            href="/about#blacklist"
-            className="inline-flex items-center gap-1 border border-[var(--ink)] bg-[#a8e8c6] px-2 py-0.5 hover:bg-[#8de0b3]"
-          >
-            <Shield className="h-3 w-3" />
-            <span>blacklist.json ({blacklist?.mode || 'sync'})</span>
-          </Link>
           <Link href="/about" className="underline underline-offset-4 hover:text-[#2563eb]">
             Limitations
           </Link>
