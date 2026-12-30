@@ -23,6 +23,9 @@ export const DEFAULT_WSS_TRACKERS = [
 /** Torrents with seeders <= this number (when known) trigger low-seed indicators. */
 export const LOW_SEED_THRESHOLD = 2;
 
+/** Flip to `true` to re-enable the blacklist.json inspector, nav pill, and top-bar link. */
+export const SHOW_BLACKLIST_INSPECTOR = false;
+
 export const STORAGE_KEYS = {
   blacklistUrl: 'ftorrent:blacklist-url',
   blacklistCache: 'ftorrent:blacklist-cache',

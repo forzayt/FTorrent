@@ -12,7 +12,11 @@ import {
   ShieldCheck,
   Wifi,
 } from 'lucide-react';
-import { DEFAULT_BLACKLIST_URL, DEFAULT_WSS_TRACKERS } from '@/lib/constants';
+import {
+  DEFAULT_BLACKLIST_URL,
+  DEFAULT_WSS_TRACKERS,
+  SHOW_BLACKLIST_INSPECTOR,
+} from '@/lib/constants';
 import { formatRelativeTime } from '@/lib/format';
 import { useApp } from '@/components/AppContext';
 
@@ -69,12 +73,14 @@ export default function AboutSystemPage() {
           >
             + P2P Limits
           </a>
-          <a
-            href="#blacklist"
-            className="border-[1.5px] border-[var(--ink)] bg-[#a8e8c6] px-3 py-1.5 font-mono text-[11px] font-bold uppercase shadow-[2px_2px_0px_#171717]"
-          >
-            + blacklist.json
-          </a>
+          {SHOW_BLACKLIST_INSPECTOR && (
+            <a
+              href="#blacklist"
+              className="border-[1.5px] border-[var(--ink)] bg-[#a8e8c6] px-3 py-1.5 font-mono text-[11px] font-bold uppercase shadow-[2px_2px_0px_#171717]"
+            >
+              + blacklist.json
+            </a>
+          )}
           <a
             href="#trackers"
             className="border-[1.5px] border-[var(--ink)] bg-[#a4d4f7] px-3 py-1.5 font-mono text-[11px] font-bold uppercase shadow-[2px_2px_0px_#171717]"
@@ -160,7 +166,8 @@ export default function AboutSystemPage() {
             </ul>
           </section>
 
-          {/* Blacklist Inspector — Yellow notepad card */}
+          {/* Blacklist Inspector — Yellow notepad card (hidden until re-enabled) */}
+          {SHOW_BLACKLIST_INSPECTOR && (
           <section
             id="blacklist"
             className="scroll-mt-20 ref-tape space-y-4 border-[1.5px] border-[var(--ink)] bg-[#fff2b2] p-5 shadow-[4px_4px_0px_#171717]"
@@ -270,6 +277,7 @@ export default function AboutSystemPage() {
               )}
             </div>
           </section>
+          )}
 
           {/* Default WSS Trackers */}
           <section id="trackers" className="scroll-mt-20 space-y-2.5">

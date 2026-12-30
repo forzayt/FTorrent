@@ -14,6 +14,7 @@ import {
   X,
 } from 'lucide-react';
 import { useApp } from './AppContext';
+import { SHOW_BLACKLIST_INSPECTOR } from '@/lib/constants';
 
 /**
  * Exact window-chrome top bar from desing_ref_ui_ux.jpg:
@@ -105,7 +106,7 @@ export function Navbar() {
             </Link>
           )}
 
-          {blacklist && (
+          {SHOW_BLACKLIST_INSPECTOR && blacklist && (
             <Link
               href="/about#blacklist"
               className="hidden items-center gap-1 font-mono text-[10px] font-bold text-[var(--ink)] underline-offset-2 hover:underline lg:flex"

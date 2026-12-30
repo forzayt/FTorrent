@@ -2,52 +2,38 @@
 
 import React, { useMemo, useState } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
 import {
   AlertTriangle,
-  ArrowRight,
   HardDrive,
-  HeartHandshake,
-  Magnet,
   RefreshCw,
   Search,
   SlidersHorizontal,
   Smile,
   Sparkles,
-  Upload,
 } from 'lucide-react';
 import type { TorrentCategory } from '@/types/torrent';
-import { formatBytes, formatRelativeTime, truncateHash } from '@/lib/format';
-import { parseMagnetURI, parseShareHash } from '@/lib/share-link';
 import { useApp } from '@/components/AppContext';
 import { TorrentCard } from '@/components/TorrentCard';
-import { SeedHealthBadge } from '@/components/StatusBadge';
 
 type SortKey = 'newest' | 'seeds_asc' | 'seeds_desc' | 'size_desc' | 'size_asc' | 'name';
 type FilterTab = 'all' | 'low-seed' | 'local' | TorrentCategory;
 
 export default function CommunityFeedPage() {
-  const router = useRouter();
   const {
     entries,
-    catalogSource,
     swarmMap,
     transfers,
     isScraping,
     isLoadingFeed,
     scrapeHashes,
     refreshFeed,
-    contributeSeeds,
     lowSeedThreshold,
-    blacklist,
     caps,
-    pushToast,
   } = useApp();
 
   const [query, setQuery] = useState('');
   const [sortBy, setSortBy] = useState<SortKey>('newest');
   const [tab, setTab] = useState<FilterTab>('all');
-  const [quickOpen, setQuickOpen] = useState('');
 
   const transferByHash = useMemo(() => {
     const map = new Map<string, (typeof transfers)[number]>();
@@ -107,32 +93,6 @@ export default function CommunityFeedPage() {
     });
   }, [entries, query, sortBy, tab, swarmMap, lowSeedThreshold]);
 
-  const handleQuickOpen = (e: React.FormEvent) => {
-    e.preventDefault();
-    const raw = quickOpen.trim();
-    if (!raw) return;
-
-    if (raw.includes('#ft=')) {
-      const hashPart = raw.slice(raw.indexOf('#'));
-      if (parseShareHash(hashPart)) {
-        router.push(`/torrent/${hashPart}`);
-        return;
-      }
-    }
-
-    const parsedMagnet = parseMagnetURI(raw);
-    if (parsedMagnet) {
-      router.push(
-        `/torrent/?ih=${encodeURIComponent(parsedMagnet.infohash)}&m=${encodeURIComponent(
-          parsedMagnet.magnetURI
-        )}`
-      );
-      return;
-    }
-
-    pushToast('Enter a valid magnet URI, 40-char infohash, or FTorrent share link', 'warn');
-  };
-
   const tabOptions: Array<{ id: FilterTab; label: string; count?: number }> = [
     { id: 'all', label: '+ ALL', count: entries.length },
     { id: 'low-seed', label: '+ LOW SEED', count: lowSeedCount },
@@ -146,13 +106,6 @@ export default function CommunityFeedPage() {
     { id: 'software', label: 'SOFTWARE' },
     { id: 'archive', label: 'ARCHIVE' },
   ];
-
-  const seedingCount = transfers.filter((t) => t.state === 'seeding').length;
-  const activePeers = transfers.reduce((acc, t) => acc + t.numPeers, 0);
-
-  // Featured top-2 alternating dark/yellow showcase banners (matching Tandem/Forge in desing_ref_ui_ux.jpg)
-  const showSpotlight = tab === 'all' && !query.trim() && sortBy === 'newest' && filtered.length >= 2;
-  const spotlightPair = showSpotlight ? filtered.slice(0, 2) : [];
 
   return (
     <div className="space-y-10">
@@ -212,67 +165,6 @@ export default function CommunityFeedPage() {
           Direct from your local files.{' '}
           <Sparkles className="inline h-6 w-6 -translate-y-0.5 text-[#ff5c9e]" />
         </p>
-
-        {/* Primary sharp CTA buttons matching "CONTACT ME" */}
-        <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
-          <Link
-            href="/share"
-            className="ref-btn-dark inline-flex items-center gap-2 px-5 py-2.5 font-mono text-xs font-bold uppercase tracking-[0.08em]"
-          >
-            <Upload className="h-4 w-4" />
-            <span>Share Local Files</span>
-          </Link>
-          <button
-            type="button"
-            onClick={() => setTab(tab === 'low-seed' ? 'all' : 'low-seed')}
-            className="ref-btn-yellow inline-flex items-center gap-2 px-4 py-2.5 font-mono text-xs font-bold uppercase tracking-[0.08em]"
-          >
-            <HeartHandshake className="h-4 w-4" />
-            <span>Revive Low-Seed ({lowSeedCount})</span>
-          </button>
-        </div>
-      </section>
-
-      {/* 2. PASTEL TAPED METRIC CARDS — Exact layout of "The results" row in desing_ref_ui_ux.jpg */}
-      <section className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-        <div className="ref-tape border-[1.5px] border-[var(--ink)] bg-[#a4d4f7] p-4 shadow-[3px_3px_0px_#171717] -rotate-[0.6deg]">
-          <div className="font-display text-3xl font-bold text-[var(--ink)]">{entries.length}</div>
-          <div className="mt-1 font-mono text-[10px] font-bold uppercase tracking-wider text-[var(--ink-soft)]">
-            Indexed ({catalogSource === 'github' ? 'GitHub' : 'local'})
-          </div>
-        </div>
-        <button
-          type="button"
-          onClick={() => setTab('low-seed')}
-          className="ref-tape border-[1.5px] border-[var(--ink)] bg-[#ffe478] p-4 text-left shadow-[3px_3px_0px_#171717] rotate-[0.5deg] transition hover:-translate-y-0.5"
-        >
-          <div className="font-display text-3xl font-bold text-[var(--ink)]">{lowSeedCount}</div>
-          <div className="mt-1 font-mono text-[10px] font-bold uppercase tracking-wider text-[var(--ink-soft)]">
-            Low-Seed (≤{lowSeedThreshold})
-          </div>
-        </button>
-        <Link
-          href="/transfers"
-          className="ref-tape border-[1.5px] border-[var(--ink)] bg-[#a8e8c6] p-4 shadow-[3px_3px_0px_#171717] -rotate-[0.4deg] transition hover:-translate-y-0.5"
-        >
-          <div className="font-display text-3xl font-bold text-[var(--ink)]">
-            {seedingCount}/{activePeers}
-          </div>
-          <div className="mt-1 font-mono text-[10px] font-bold uppercase tracking-wider text-[var(--ink-soft)]">
-            Seeding / Peers
-          </div>
-        </Link>
-        <Link
-          href="/about#blacklist"
-          className="ref-tape border-[1.5px] border-[var(--ink)] bg-[#f6b3cf] p-4 shadow-[3px_3px_0px_#171717] rotate-[0.6deg] transition hover:-translate-y-0.5"
-        >
-          <div className="font-display text-3xl font-bold text-[var(--ink)]">
-            {blacklist?.document.entries.length ?? 0}
-          </div>
-          <div className="mt-1 font-mono text-[10px] font-bold uppercase tracking-wider text-[var(--ink-soft)]">
-            Blocked Hashes
-          </div>
-        </Link>
       </section>
 
       {/* Non-Chromium notice */}
@@ -287,157 +179,7 @@ export default function CommunityFeedPage() {
         </div>
       )}
 
-      {/* Quick Open Magnet / Private Share Link Sticky Bar */}
-      <form
-        onSubmit={handleQuickOpen}
-        className="flex flex-col gap-2 border-[1.5px] border-[var(--ink)] bg-white p-2.5 shadow-[3px_3px_0px_#171717] sm:flex-row sm:items-center"
-      >
-        <div className="flex flex-1 items-center gap-2.5 px-2">
-          <Magnet className="h-4 w-4 shrink-0 text-[#2563eb]" />
-          <input
-            type="text"
-            value={quickOpen}
-            onChange={(e) => setQuickOpen(e.target.value)}
-            placeholder="Paste a magnet URI, 40-char infohash, or Private FTorrent share link…"
-            className="w-full bg-transparent py-1.5 font-mono text-xs text-[var(--ink)] placeholder:text-[var(--ink-muted)] focus:outline-none"
-          />
-        </div>
-        <button
-          type="submit"
-          className="ref-btn-dark inline-flex items-center justify-center gap-1.5 px-4 py-2 font-mono text-[11px] font-bold uppercase tracking-wider"
-        >
-          <span>Open</span>
-          <ArrowRight className="h-3.5 w-3.5" />
-        </button>
-      </form>
-
-      {/* 3. ALTERNATING DARK/YELLOW SHOWCASE — Exact "Tandem / Forge" layout from Row 3 Right! */}
-      {showSpotlight && (
-        <section>
-          <div className="flex items-end">
-            <span className="ref-folder-tab border-[1.5px] border-b-0 border-[var(--ink)] bg-[#2563eb] px-4 py-1.5 pr-6 font-mono text-[10px] font-bold uppercase tracking-wider text-white">
-              + SPOTLIGHT 01
-            </span>
-            <span className="ref-folder-tab -ml-2 border-[1.5px] border-b-0 border-[var(--ink)] bg-[var(--ink)] px-4 py-1.5 pr-6 font-mono text-[10px] font-bold uppercase tracking-wider text-[#ffe478]">
-              + SPOTLIGHT 02
-            </span>
-          </div>
-
-          <div className="overflow-hidden border-[1.5px] border-[var(--ink)] shadow-[4px_4px_0px_#171717]">
-            {spotlightPair.map((item, idx) => {
-              const isDark = idx === 0;
-              const sw = swarmMap[item.infohash.toLowerCase()];
-              const seedVal = sw?.seeders ?? null;
-              const leechVal = sw?.leechers ?? null;
-              return (
-                <div
-                  key={item.infohash}
-                  className={`grid grid-cols-1 gap-5 p-6 sm:p-7 md:grid-cols-5 md:items-center ${
-                    isDark
-                      ? 'bg-[#1c1d20] text-white'
-                      : 'border-t-[1.5px] border-[var(--ink)] bg-[#f6cc36] text-[var(--ink)]'
-                  }`}
-                >
-                  <div className="space-y-2 md:col-span-3">
-                    <div
-                      className={`inline-flex items-center gap-2 font-mono text-[10px] font-bold uppercase tracking-wider ${
-                        isDark ? 'text-white/65' : 'text-[var(--ink-soft)]'
-                      }`}
-                    >
-                      <span>● {formatRelativeTime(item.createdAt)}</span>
-                      <SeedHealthBadge swarm={sw} threshold={lowSeedThreshold} />
-                    </div>
-                    <h2 className="font-display text-3xl font-bold tracking-tight sm:text-4xl">
-                      {item.name}
-                    </h2>
-                    <p
-                      className={`max-w-lg text-sm leading-relaxed ${
-                        isDark ? 'text-white/75' : 'text-[var(--ink-soft)]'
-                      }`}
-                    >
-                      {item.description || item.files[0]?.name}
-                    </p>
-                    <div className="flex flex-wrap items-center gap-3 pt-2">
-                      <Link
-                        href={`/torrent/?ih=${encodeURIComponent(item.infohash)}`}
-                        className={`inline-flex items-center gap-1.5 border-[1.5px] px-3.5 py-1.5 font-mono text-[11px] font-bold uppercase tracking-wider transition ${
-                          isDark
-                            ? 'border-[#39ff88] bg-[#39ff88] text-[#06140c] hover:bg-[#5cff9d]'
-                            : 'border-[var(--ink)] bg-[var(--ink)] text-[#ffe478] hover:bg-[#2f2f34]'
-                        }`}
-                      >
-                        <span>View Torrent</span>
-                        <ArrowRight className="h-3.5 w-3.5" />
-                      </Link>
-                      <button
-                        type="button"
-                        onClick={() => void contributeSeeds(item)}
-                        className={`inline-flex items-center gap-1.5 border-[1.5px] px-3 py-1.5 font-mono text-[11px] font-bold uppercase tracking-wider transition ${
-                          isDark
-                            ? 'border-white/30 text-white hover:border-[#ffe478] hover:text-[#ffe478]'
-                            : 'border-[var(--ink)] bg-white text-[var(--ink)] hover:bg-[#a8e8c6]'
-                        }`}
-                      >
-                        <HeartHandshake className="h-3.5 w-3.5" />
-                        <span>Contribute Seeds</span>
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Right preview ticket card echoing angled phone mockups in reference */}
-                  <div className="md:col-span-2">
-                    <div
-                      className={`border-[1.5px] p-4 font-mono text-xs transition hover:rotate-0 ${
-                        isDark
-                          ? 'rotate-1 border-white/25 bg-[#111214] text-white'
-                          : '-rotate-1 border-[var(--ink)] bg-white text-[var(--ink)] shadow-[3px_3px_0px_#171717]'
-                      }`}
-                    >
-                      <div className="mb-2 flex items-center justify-between text-[10px] opacity-70">
-                        <span>INFOHASH</span>
-                        <span>{formatBytes(item.size)}</span>
-                      </div>
-                      <div
-                        className={`break-all border px-2.5 py-2 text-[11px] font-bold ${
-                          isDark
-                            ? 'border-[#39ff88]/30 bg-black text-[#39ff88]'
-                            : 'border-[var(--ink)] bg-[#faf9f5] text-[var(--ink)]'
-                        }`}
-                      >
-                        {truncateHash(item.infohash, 12, 8)}
-                      </div>
-                      <div className="mt-3 grid grid-cols-2 gap-2 text-center text-[11px]">
-                        <div
-                          className={`border px-2 py-1.5 ${
-                            isDark ? 'border-white/15 bg-white/5' : 'border-[var(--ink)] bg-[#a8e8c6]'
-                          }`}
-                        >
-                          <div className="text-[9px] uppercase opacity-70">Seeds</div>
-                          <div className="text-base font-bold">
-                            {seedVal !== null ? seedVal : '—'}
-                          </div>
-                        </div>
-                        <div
-                          className={`border px-2 py-1.5 ${
-                            isDark ? 'border-white/15 bg-white/5' : 'border-[var(--ink)] bg-[#a4d4f7]'
-                          }`}
-                        >
-                          <div className="text-[9px] uppercase opacity-70">Leech</div>
-                          <div className="text-base font-bold">
-                            {leechVal !== null ? leechVal : '—'}
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </section>
-      )}
-
-      {/* 4. FEATURED WORKS / COMMUNITY FEED HEADER + TABS + GRID */}
+      {/* 2. FEATURED WORKS / COMMUNITY FEED HEADER + TABS + GRID */}
       <section className="space-y-4">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
