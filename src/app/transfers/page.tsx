@@ -154,7 +154,7 @@ export default function TransfersPage() {
                     <div className="flex flex-wrap items-center gap-2 font-mono text-[10px] uppercase">
                       <span
                         className={`inline-flex items-center gap-1 px-2 py-0.5 font-bold ${
-                          t.state === 'seeding'
+                          t.state === 'seeding' || t.state === 'done'
                             ? 'bg-[#39ff88] text-[#06140c]'
                             : t.intent === 'contribute'
                             ? 'bg-[#f6cc36] text-[#171717]'

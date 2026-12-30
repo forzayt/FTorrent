@@ -87,6 +87,7 @@ export type TransferState =
   | 'metadata'
   | 'downloading'
   | 'seeding'
+  | 'done'
   | 'paused'
   | 'error';
 

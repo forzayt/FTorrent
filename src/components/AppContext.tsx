@@ -407,17 +407,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   // Normal browser downloads for completed download transfers.
-  // This uses the browser's standard download flow (no custom folder gate).
+  // Downloads are download-only: once handed to the browser, the torrent is
+  // removed from the engine so it never keeps seeding/uploading.
   useEffect(() => {
     for (const t of transfers) {
       if (!t.done || t.intent !== 'download') continue;
       const ih = t.infohash.toLowerCase();
-      if (!ih || browserDownloadedRef.current.has(ih)) continue;
+      const key = `${ih}:${t.startedAt}`;
+      if (!ih || browserDownloadedRef.current.has(key)) continue;
 
       const live = getLiveTorrentInstance(ih);
       if (!live || live.files.length === 0) continue;
 
-      browserDownloadedRef.current.add(ih);
+      browserDownloadedRef.current.add(key);
       void (async () => {
         try {
           for (const f of live.files) {
@@ -425,9 +427,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             triggerBrowserDownload(blob, f.name);
             await new Promise((resolve) => setTimeout(resolve, 200));
           }
-          pushToast(`Browser download started for "${t.name}"`, 'success');
+          pushToast(`Download complete — browser saving "${t.name}" (seeding stopped)`, 'success');
+          await removeTransfer(ih);
         } catch (err) {
-          browserDownloadedRef.current.delete(ih);
+          browserDownloadedRef.current.delete(key);
           pushToast(
             `Download failed for "${t.name}": ${
               err instanceof Error ? err.message : String(err)

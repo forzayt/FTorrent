@@ -149,6 +149,7 @@ function statusStyle(status: string) {
   switch (status) {
     case 'seeding':
     case 'Seeding':
+    case 'done':
     case 'online':
       return 'bg-[#a8e8c6] text-[var(--ink)]';
     case 'downloading':
@@ -1032,7 +1033,7 @@ export default function ConsolePage() {
                     transfers.slice(0, 3).map((t) => {
                       const pct = Math.round(t.progress * 100);
                       const accent =
-                        t.state === 'seeding'
+                        t.state === 'seeding' || t.state === 'done'
                           ? 'bg-[#a8e8c6]'
                           : t.state === 'paused'
                             ? 'bg-[#ffe478]'
