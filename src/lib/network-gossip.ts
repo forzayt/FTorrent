@@ -89,6 +89,7 @@ export interface GossipClient {
   start: () => void;
   stop: () => void;
   publish: (entry: TorrentEntry) => void;
+  remove: (infohash: string) => void;
   requestSync: () => void;
   getPeerCount: () => number;
 }
@@ -732,6 +733,11 @@ export function createGossipClient(options: GossipClientOptions): GossipClient {
       if (!safe) return;
       entries.set(safe.infohash, safe);
       broadcast({ t: PROTOCOL_TAG, k: 'entry', entry: safe });
+    },
+
+    remove(infohash: string) {
+      const ih = infohash.trim().toLowerCase();
+      if (ih) entries.delete(ih);
     },
 
     requestSync,

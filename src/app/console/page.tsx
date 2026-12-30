@@ -185,6 +185,7 @@ export default function ConsolePage() {
     refreshFeed,
     publishPublicEntry,
     recordPrivateEntry,
+    removeLocalArtifacts,
     persistHandleRecord,
     togglePauseTransfer,
     stopTransfer,
@@ -219,6 +220,8 @@ export default function ConsolePage() {
   const [fileModalOpen, setFileModalOpen] = useState(false);
   const [editingFileId, setEditingFileId] = useState<string | null>(null);
   const [fileForm, setFileForm] = useState<FileFormState>(EMPTY_FILE_FORM);
+  const [deleteFileTarget, setDeleteFileTarget] = useState<MyFileRecord | null>(null);
+  const [deletingFileId, setDeletingFileId] = useState<string | null>(null);
 
   const [pendingUpload, setPendingUpload] = useState<SelectedLocalSource | null>(null);
   const [uploadTitle, setUploadTitle] = useState('');
@@ -545,11 +548,27 @@ export default function ConsolePage() {
     setEditingFileId(null);
   };
 
-  const handleDeleteFile = async (file: MyFileRecord) => {
-    if (!window.confirm(`Remove "${file.name}" from My Files?`)) return;
-    await deleteMyFile(file.id);
-    setMyFiles((prev) => prev.filter((f) => f.id !== file.id));
-    pushToast(`Removed "${file.name}"`, 'info');
+  const confirmDeleteFile = async () => {
+    if (!deleteFileTarget || deletingFileId) return;
+    const file = deleteFileTarget;
+    setDeletingFileId(file.id);
+    try {
+      if (file.infohash) {
+        const ih = file.infohash.toLowerCase();
+        if (transfers.some((t) => t.infohash.toLowerCase() === ih)) {
+          await stopTransfer(ih);
+        }
+        await removeLocalArtifacts(ih);
+      }
+      await deleteMyFile(file.id);
+      setMyFiles((prev) => prev.filter((f) => f.id !== file.id));
+      setDeleteFileTarget(null);
+      pushToast(`Removed "${file.name}" from My Files`, 'info');
+    } catch (err) {
+      pushToast(err instanceof Error ? err.message : 'Delete failed', 'error');
+    } finally {
+      setDeletingFileId(null);
+    }
   };
 
   const queueUpload = (source: SelectedLocalSource | null) => {
@@ -1453,7 +1472,7 @@ export default function ConsolePage() {
                               </button>
                               <button
                                 type="button"
-                                onClick={() => void handleDeleteFile(file)}
+                                onClick={() => setDeleteFileTarget(file)}
                                 className="inline-flex items-center gap-1 border-[1.5px] border-[var(--ink)] bg-white px-2 py-1 text-[10px] font-bold hover:bg-[#ffb3c1]"
                                 aria-label={`Delete ${file.name}`}
                               >
@@ -1978,6 +1997,66 @@ export default function ConsolePage() {
               </button>
             </div>
           </form>
+        </div>
+      )}
+
+      {/* MY FILES delete confirmation modal */}
+      {deleteFileTarget && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#171717]/55 p-4 backdrop-blur-md"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="delete-file-modal-title"
+        >
+          <div className="w-full max-w-sm space-y-4 border-[1.5px] border-[var(--ink)] bg-[#fff2b2] p-5 shadow-[6px_6px_0px_#171717]">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <Trash2 className="h-5 w-5 text-[#e53950]" />
+                <h2 id="delete-file-modal-title" className="font-display text-xl font-bold">
+                  Delete from My Files?
+                </h2>
+              </div>
+              <button
+                type="button"
+                disabled={Boolean(deletingFileId)}
+                onClick={() => setDeleteFileTarget(null)}
+                className="flex h-7 w-7 shrink-0 items-center justify-center border-[1.5px] border-[var(--ink)] bg-white hover:bg-[#ffb3c1] disabled:opacity-45"
+                aria-label="Close delete confirmation"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+            <p className="font-mono text-[11px] leading-relaxed text-[var(--ink-soft)]">
+              Remove{' '}
+              <strong className="break-all text-[var(--ink)]">{deleteFileTarget.name}</strong> (
+              {formatBytes(deleteFileTarget.size)})? This also stops seeding, removes its local
+              feed/publish record, and clears its saved file handle so it will not reappear after
+              reload.
+            </p>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                disabled={Boolean(deletingFileId)}
+                onClick={() => setDeleteFileTarget(null)}
+                className="ref-btn-light px-3 py-1.5 font-mono text-[10px] font-bold uppercase disabled:opacity-45"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={Boolean(deletingFileId)}
+                onClick={() => void confirmDeleteFile()}
+                className="ref-btn-dark inline-flex items-center gap-1.5 px-3 py-1.5 font-mono text-[10px] font-bold uppercase disabled:opacity-45"
+              >
+                {deletingFileId ? (
+                  <Loader2 className="h-3 w-3 animate-spin" />
+                ) : (
+                  <Trash2 className="h-3 w-3" />
+                )}
+                <span>{deletingFileId ? 'Deleting…' : 'Delete'}</span>
+              </button>
+            </div>
+          </div>
         </div>
       )}
 

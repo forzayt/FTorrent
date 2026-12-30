@@ -64,6 +64,32 @@ export async function pickSaveLocationDirectory(): Promise<FileSystemDirectoryHa
 }
 
 /**
+ * WebTorrent/create-torrent reads `file.fullPath` to build the torrent's
+ * folder tree. Browser `File` objects only expose `name` (and directory-picker
+ * files expose `webkitRelativePath`), so copy the relative path onto each File
+ * before seeding.
+ */
+export function withUploadPath(file: File, fullPath: string): File {
+  const cleanPath = fullPath.replace(/\\/g, '/').replace(/^\/+/, '');
+  try {
+    Object.defineProperty(file, 'fullPath', {
+      value: cleanPath,
+      configurable: true,
+      enumerable: true,
+      writable: true,
+    });
+  } catch {
+    const target = file as File & { fullPath?: string };
+    try {
+      target.fullPath = cleanPath;
+    } catch {
+      // ignore if the File object is not extensible
+    }
+  }
+  return file;
+}
+
+/**
  * Recursively collects File references from a FileSystemDirectoryHandle
  * WITHOUT copying file bytes into browser storage (IndexedDB/OPFS).
  */
@@ -80,8 +106,7 @@ export async function readDirectoryFiles(
     const relPath = prefix ? `${prefix}/${entryName}` : entryName;
     if (handle.kind === 'file') {
       const fileHandle = handle as FileSystemFileHandle;
-      const file = await fileHandle.getFile();
-      // Attach webkitRelativePath-like hint via property if useful for WebTorrent pathing
+      const file = withUploadPath(await fileHandle.getFile(), relPath);
       files.push(file);
       metas.push({ name: file.name, path: relPath, size: file.size });
       totalSize += file.size;
@@ -127,7 +152,7 @@ export async function pickLocalFiles(): Promise<SelectedLocalSource | null> {
 
   for (const handle of fileHandles) {
     const file = await handle.getFile();
-    files.push(file);
+    files.push(withUploadPath(file, file.name));
     metas.push({ name: file.name, path: file.name, size: file.size });
     totalSize += file.size;
   }
@@ -149,12 +174,18 @@ export async function pickLocalFiles(): Promise<SelectedLocalSource | null> {
 }
 
 export function sourceFromFileList(list: FileList | File[], kind: 'directory' | 'files' = 'files'): SelectedLocalSource {
-  const arr = Array.from(list).filter(
+  const raw = Array.from(list).filter(
     (f) => f.name !== '.DS_Store' && f.name !== 'Thumbs.db'
+  );
+  const arr = raw.map((f) =>
+    withUploadPath(
+      f,
+      (f as File & { webkitRelativePath?: string }).webkitRelativePath || f.name
+    )
   );
   const metas: TorrentFileMeta[] = arr.map((f) => ({
     name: f.name,
-    path: (f as File & { webkitRelativePath?: string }).webkitRelativePath || f.name,
+    path: (f as File & { webkitRelativePath?: string; fullPath?: string }).fullPath || f.name,
     size: f.size,
   }));
   const totalSize = arr.reduce((acc, f) => acc + f.size, 0);

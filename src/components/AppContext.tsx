@@ -102,6 +102,7 @@ interface AppContextValue {
   dismissSaveLocationPrompt: () => void;
   removeLocalEntry: (infohash: string) => Promise<void>;
   removePrivateEntry: (infohash: string) => Promise<void>;
+  removeLocalArtifacts: (infohash: string) => Promise<void>;
   persistHandleRecord: (record: SavedHandleRecord) => Promise<void>;
   forgetHandleRecord: (infohash: string) => Promise<void>;
   resumeSeedingFromHandle: (record: SavedHandleRecord) => Promise<boolean>;
@@ -705,6 +706,33 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [pushToast]
   );
 
+  const removeLocalArtifacts = useCallback(async (infohash: string) => {
+    const ih = infohash.trim().toLowerCase();
+    if (!ih) return;
+    await Promise.all([
+      deleteLocalPublicEntry(ih),
+      deletePrivateHistoryEntry(ih),
+      deleteLocalHandles(ih),
+      deleteNetworkEntry(ih),
+    ]);
+    gossipRef.current?.remove(ih);
+    setNetworkEntries((prev) =>
+      prev.filter((entry) => entry.infohash.toLowerCase() !== ih)
+    );
+    const [locals, privs, handles] = await Promise.all([
+      getLocalPublicEntries(),
+      getPrivateHistoryEntries(),
+      getAllLocalHandles(),
+    ]);
+    setLocalEntries(locals);
+    setPrivateHistory(
+      privs.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
+    );
+    setLocalHandles(
+      handles.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
+    );
+  }, []);
+
   const persistHandleRecord = useCallback(async (record: SavedHandleRecord) => {
     await saveLocalHandles(record);
     const handles = await getAllLocalHandles();
@@ -887,6 +915,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     dismissSaveLocationPrompt,
     removeLocalEntry,
     removePrivateEntry,
+    removeLocalArtifacts,
     persistHandleRecord,
     forgetHandleRecord,
     resumeSeedingFromHandle,
