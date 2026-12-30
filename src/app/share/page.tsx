@@ -482,10 +482,10 @@ export default function SharePage() {
               <ArrowRight className="h-3.5 w-3.5" />
             </Link>
             <Link
-              href="/"
+              href="/swarm"
               className="ref-btn-light px-3.5 py-2 font-mono text-xs font-bold"
             >
-              Back to Feed
+              Back to Swarm
             </Link>
           </div>
         </section>

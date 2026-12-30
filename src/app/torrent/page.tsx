@@ -233,11 +233,11 @@ function TorrentDetailInner() {
           Open a torrent from the community feed, or paste a magnet URI / Private share link.
         </p>
         <Link
-          href="/"
+          href="/swarm"
           className="ref-btn-yellow mt-5 inline-flex items-center gap-2 px-4 py-2 font-mono text-xs font-bold uppercase"
         >
           <ArrowLeft className="h-3.5 w-3.5" />
-          Back to Feed
+          Back to Swarm
         </Link>
       </div>
     );
@@ -251,11 +251,11 @@ function TorrentDetailInner() {
     <div className="space-y-8">
       <div className="flex items-center justify-between gap-3">
         <Link
-          href="/"
+          href="/swarm"
           className="ref-btn-light inline-flex items-center gap-1.5 px-3 py-1 font-mono text-xs font-bold shadow-[2px_2px_0px_#171717]"
         >
           <ArrowLeft className="h-3.5 w-3.5" />
-          <span>Back to Feed</span>
+          <span>Back to Swarm</span>
         </Link>
 
         <button

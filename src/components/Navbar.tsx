@@ -8,6 +8,7 @@ import {
   Cpu,
   Home,
   Menu,
+  Radio,
   Share2,
   ShieldCheck,
   Upload,
@@ -33,7 +34,8 @@ export function Navbar() {
   const current = normalize(pathname || '/');
 
   const navItems = [
-    { href: '/', label: 'FEED', icon: Home },
+    { href: '/', label: 'HOME', icon: Home },
+    { href: '/swarm', label: 'SWARM', icon: Radio },
     { href: '/share', label: 'SHARE', icon: Upload },
     {
       href: '/transfers',
@@ -45,7 +47,7 @@ export function Navbar() {
   ];
 
   const isActive = (href: string) => {
-    if (href === '/') return current === '/' || current === '/torrent';
+    if (href === '/swarm') return current === '/swarm' || current === '/torrent';
     return current === href;
   };
 
