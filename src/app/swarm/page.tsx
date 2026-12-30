@@ -37,16 +37,37 @@ export default function SwarmPage() {
     return map;
   }, [transfers]);
 
-  const lowSeedCount = useMemo(() => {
+  const liveSeedingHashes = useMemo(() => {
+    const set = new Set<string>();
+    for (const t of transfers) {
+      if (t.state === 'seeding') set.add(t.infohash.toLowerCase());
+    }
+    return set;
+  }, [transfers]);
+
+  // Only show torrents with at least one live seeder (or a local active seeding
+  // transfer). Dead / zero-seed / unreachable entries stay hidden.
+  const liveEntries = useMemo(() => {
     return entries.filter((e) => {
+      const ih = e.infohash.toLowerCase();
+      if (liveSeedingHashes.has(ih)) return true;
+      const s = swarmMap[ih];
+      return Boolean(s && s.status === 'ok' && s.seeders !== null && s.seeders >= 1);
+    });
+  }, [entries, swarmMap, liveSeedingHashes]);
+
+  const hiddenDeadCount = entries.length - liveEntries.length;
+
+  const lowSeedCount = useMemo(() => {
+    return liveEntries.filter((e) => {
       const s = swarmMap[e.infohash.toLowerCase()];
       return s && s.status === 'ok' && s.seeders !== null && s.seeders <= lowSeedThreshold;
     }).length;
-  }, [entries, swarmMap, lowSeedThreshold]);
+  }, [liveEntries, swarmMap, lowSeedThreshold]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    const list = entries.filter((e) => {
+    const list = liveEntries.filter((e) => {
       if (tab === 'low-seed') {
         const s = swarmMap[e.infohash.toLowerCase()];
         if (!(s && s.status === 'ok' && s.seeders !== null && s.seeders <= lowSeedThreshold)) {
@@ -87,15 +108,15 @@ export default function SwarmPage() {
           return 0;
       }
     });
-  }, [entries, query, sortBy, tab, swarmMap, lowSeedThreshold]);
+  }, [liveEntries, query, sortBy, tab, swarmMap, lowSeedThreshold]);
 
   const tabOptions: Array<{ id: FilterTab; label: string; count?: number }> = [
-    { id: 'all', label: '+ ALL', count: entries.length },
+    { id: 'all', label: '+ ALL', count: liveEntries.length },
     { id: 'low-seed', label: '+ LOW SEED', count: lowSeedCount },
     {
       id: 'local',
       label: '+ YOURS',
-      count: entries.filter((e) => e.source === 'local' || e.hasLocalHandles).length,
+      count: liveEntries.filter((e) => e.source === 'local' || e.hasLocalHandles).length,
     },
     { id: 'video', label: 'VIDEO' },
     { id: 'audio', label: 'AUDIO' },
@@ -125,7 +146,11 @@ export default function SwarmPage() {
           onClick={() => {
             void refreshFeed();
             if (entries.length > 0) {
-              void scrapeHashes(entries.map((e) => e.infohash));
+              void scrapeHashes(
+                entries.map((e) => e.infohash),
+                undefined,
+                { pruneDead: true }
+              );
             }
           }}
           disabled={isScraping || isLoadingFeed}
@@ -137,6 +162,18 @@ export default function SwarmPage() {
           <span>{isScraping || isLoadingFeed ? 'Syncing…' : 'Refresh Swarm'}</span>
         </button>
       </div>
+
+      {hiddenDeadCount > 0 && !isScraping && !isLoadingFeed && (
+        <div className="flex items-center gap-2 border-[1.5px] border-dashed border-[var(--ink)]/40 bg-[#faf9f5] px-3 py-2 font-mono text-[10px] text-[var(--ink-muted)]">
+          <HardDrive className="h-3.5 w-3.5 shrink-0" />
+          <span>
+            {hiddenDeadCount} torrent{hiddenDeadCount === 1 ? '' : 's'} hidden — no live seeder.
+            Only torrents with at least 1 live seed are shown.{' '}
+            <strong className="text-[var(--ink)]">Refresh Swarm</strong> cleans confirmed dead
+            network entries from the feed.
+          </span>
+        </div>
+      )}
 
       {/* Slanted Folder-Tab Filters */}
       <div className="flex flex-wrap items-end gap-1 border-b-[1.5px] border-[var(--ink)]">
@@ -207,13 +244,23 @@ export default function SwarmPage() {
             />
           ))}
         </div>
+      ) : isScraping && liveEntries.length === 0 ? (
+        <div className="ref-card-static px-6 py-12 text-center">
+          <RefreshCw className="mx-auto mb-3 h-7 w-7 animate-spin text-[var(--ink-muted)]" />
+          <p className="font-display text-xl font-bold">Checking live seeders…</p>
+          <p className="mx-auto mt-1 max-w-md font-mono text-xs text-[var(--ink-muted)]">
+            Scraping WebSocket trackers — torrents with at least 1 live seed will appear here.
+          </p>
+        </div>
       ) : filtered.length === 0 ? (
         <div className="ref-card-static px-6 py-12 text-center">
           <HardDrive className="mx-auto mb-3 h-7 w-7 text-[var(--ink-muted)]" />
           <p className="font-display text-xl font-bold">No matching torrents</p>
           <p className="mx-auto mt-1 max-w-md font-mono text-xs text-[var(--ink-muted)]">
             {tab === 'low-seed'
-              ? 'No torrents currently report low seed counts from responding WebSocket trackers. Try clicking Refresh Swarm.'
+              ? 'No live torrents currently report low seed counts from responding WebSocket trackers. Try clicking Refresh Swarm.'
+              : liveEntries.length === 0
+              ? 'No torrents with at least 1 live seeder right now. Dead or zero-seed torrents are hidden — click Refresh Swarm to clean them up.'
               : 'Adjust your search or tab filter, or share local files to create a new torrent.'}
           </p>
           <div className="mt-4 flex justify-center gap-2">

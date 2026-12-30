@@ -117,7 +117,11 @@ interface AppContextValue {
   // Swarm stats (live tracker scrape)
   swarmMap: Record<string, SwarmStats>;
   isScraping: boolean;
-  scrapeHashes: (hashes: string[], trackers?: string[]) => Promise<void>;
+  scrapeHashes: (
+    hashes: string[],
+    trackers?: string[],
+    options?: { pruneDead?: boolean }
+  ) => Promise<void>;
 
   // Active WebTorrent transfers
   transfers: ActiveTransferSnapshot[];
@@ -177,6 +181,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const autoSaveFailedRef = useRef<Set<string>>(new Set());
   const autoSaveWarnedRef = useRef<Set<string>>(new Set());
   const browserDownloadedRef = useRef<Set<string>>(new Set());
+  const seedingHashesRef = useRef<Set<string>>(new Set());
+  const networkHashesRef = useRef<Set<string>>(new Set());
 
   const pushToast = useCallback((message: string, tone: ToastItem['tone'] = 'info') => {
     const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
@@ -214,38 +220,74 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [pushToast, refreshBlacklist]
   );
 
-  const scrapeHashes = useCallback(async (hashes: string[], trackers?: string[]) => {
-    const clean = Array.from(new Set(hashes.map((h) => h.trim().toLowerCase()).filter(Boolean)));
-    if (clean.length === 0) return;
+  const scrapeHashes = useCallback(
+    async (
+      hashes: string[],
+      trackers?: string[],
+      options?: { pruneDead?: boolean }
+    ) => {
+      const clean = Array.from(new Set(hashes.map((h) => h.trim().toLowerCase()).filter(Boolean)));
+      if (clean.length === 0) return;
 
-    setIsScraping(true);
-    setSwarmMap((prev) => {
-      const next = { ...prev };
-      for (const h of clean) {
-        next[h] = prev[h]
-          ? { ...prev[h], status: 'scraping' }
-          : {
-              infohash: h,
-              status: 'scraping',
-              seeders: null,
-              leechers: null,
-              downloaded: null,
-              trackers: [],
-            };
+      setIsScraping(true);
+      setSwarmMap((prev) => {
+        const next = { ...prev };
+        for (const h of clean) {
+          next[h] = prev[h]
+            ? { ...prev[h], status: 'scraping' }
+            : {
+                infohash: h,
+                status: 'scraping',
+                seeders: null,
+                leechers: null,
+                downloaded: null,
+                trackers: [],
+              };
+        }
+        return next;
+      });
+
+      try {
+        const scraped = await scrapeSwarmStats(
+          clean,
+          trackers && trackers.length > 0 ? trackers : DEFAULT_WSS_TRACKERS
+        );
+        setSwarmMap((prev) => ({ ...prev, ...scraped }));
+
+        if (options?.pruneDead) {
+          const activeSeeding = seedingHashesRef.current;
+          const knownNetwork = networkHashesRef.current;
+          const deadHashes = Object.values(scraped)
+            .filter(
+              (s) =>
+                s.status === 'ok' &&
+                s.seeders !== null &&
+                s.seeders < 1 &&
+                knownNetwork.has(s.infohash.toLowerCase()) &&
+                !activeSeeding.has(s.infohash.toLowerCase())
+            )
+            .map((s) => s.infohash.toLowerCase());
+
+          if (deadHashes.length > 0) {
+            const deadSet = new Set(deadHashes);
+            setNetworkEntries((prev) =>
+              prev.filter((entry) => !deadSet.has(entry.infohash.toLowerCase()))
+            );
+            await Promise.all(deadHashes.map((h) => deleteNetworkEntry(h)));
+            pushToast(
+              `Removed ${deadHashes.length} dead torrent${
+                deadHashes.length === 1 ? '' : 's'
+              } with no live seeds`,
+              'info'
+            );
+          }
+        }
+      } finally {
+        setIsScraping(false);
       }
-      return next;
-    });
-
-    try {
-      const scraped = await scrapeSwarmStats(
-        clean,
-        trackers && trackers.length > 0 ? trackers : DEFAULT_WSS_TRACKERS
-      );
-      setSwarmMap((prev) => ({ ...prev, ...scraped }));
-    } finally {
-      setIsScraping(false);
-    }
-  }, []);
+    },
+    [pushToast]
+  );
 
   const refreshFeed = useCallback(async () => {
     setIsLoadingFeed(true);
@@ -309,6 +351,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     blacklistRef.current = blacklist;
   }, [blacklist]);
+
+  useEffect(() => {
+    seedingHashesRef.current = new Set(
+      transfers
+        .filter((t) => t.state === 'seeding')
+        .map((t) => t.infohash.toLowerCase())
+    );
+  }, [transfers]);
+
+  useEffect(() => {
+    networkHashesRef.current = new Set(
+      networkEntries.map((entry) => entry.infohash.toLowerCase())
+    );
+  }, [networkEntries]);
 
   // Restore the persisted local save/seed folder handle and check permission.
   useEffect(() => {
