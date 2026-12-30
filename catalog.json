@@ -1,0 +1,107 @@
+{
+  "version": "1.0.0",
+  "updatedAt": "2026-12-30T00:00:00Z",
+  "description": "FTorrent curated public-domain & Creative Commons WebTorrent starter catalog. Live seed/leech counts are queried directly from WebRTC WebSocket trackers in your browser — no static counts are fabricated.",
+  "entries": [
+    {
+      "infohash": "08ada5a7a6183aae1e09d831df6748d566095a10",
+      "name": "Sintel (Blender Open Movie)",
+      "description": "Official WebTorrent test torrent — Blender Foundation's CC-BY 3.0 animated short film.",
+      "size": 129241752,
+      "files": [
+        { "name": "Sintel.mp4", "path": "Sintel/Sintel.mp4", "size": 129241752 }
+      ],
+      "category": "video",
+      "license": "CC-BY 3.0",
+      "visibility": "public",
+      "source": "catalog",
+      "createdAt": "2026-12-28T14:20:00Z",
+      "trackers": [
+        "wss://tracker.openwebtorrent.com",
+        "wss://tracker.btorrent.xyz",
+        "wss://tracker.webtorrent.dev"
+      ],
+      "magnetURI": "magnet:?xt=urn:btih:08ada5a7a6183aae1e09d831df6748d566095a10&dn=Sintel&tr=wss%3A%2F%2Ftracker.btorrent.xyz&tr=wss%3A%2F%2Ftracker.openwebtorrent.com&tr=wss%3A%2F%2Ftracker.webtorrent.dev"
+    },
+    {
+      "infohash": "dd8255ecdc7ca55fb0bbf81323d87062db1f6d1c",
+      "name": "Big Buck Bunny",
+      "description": "Blender Foundation's classic open-source animated short, widely used for WebRTC swarm tests.",
+      "size": 276134947,
+      "files": [
+        { "name": "Big Buck Bunny.mp4", "path": "Big Buck Bunny/Big Buck Bunny.mp4", "size": 276134947 }
+      ],
+      "category": "video",
+      "license": "CC-BY 3.0",
+      "visibility": "public",
+      "source": "catalog",
+      "createdAt": "2026-12-26T09:15:00Z",
+      "trackers": [
+        "wss://tracker.openwebtorrent.com",
+        "wss://tracker.btorrent.xyz",
+        "wss://tracker.webtorrent.dev"
+      ],
+      "magnetURI": "magnet:?xt=urn:btih:dd8255ecdc7ca55fb0bbf81323d87062db1f6d1c&dn=Big+Buck+Bunny&tr=wss%3A%2F%2Ftracker.btorrent.xyz&tr=wss%3A%2F%2Ftracker.openwebtorrent.com&tr=wss%3A%2F%2Ftracker.webtorrent.dev"
+    },
+    {
+      "infohash": "209c8226b299b308beaf2b9cd3fb49212dbd13ec",
+      "name": "Tears of Steel",
+      "description": "Open sci-fi VFX short film produced by the Blender Institute under Creative Commons.",
+      "size": 570425344,
+      "files": [
+        { "name": "tears_of_steel.mp4", "path": "Tears of Steel/tears_of_steel.mp4", "size": 570425344 }
+      ],
+      "category": "video",
+      "license": "CC-BY 3.0",
+      "visibility": "public",
+      "source": "catalog",
+      "createdAt": "2026-12-23T18:40:00Z",
+      "trackers": [
+        "wss://tracker.openwebtorrent.com",
+        "wss://tracker.btorrent.xyz",
+        "wss://tracker.webtorrent.dev"
+      ],
+      "magnetURI": "magnet:?xt=urn:btih:209c8226b299b308beaf2b9cd3fb49212dbd13ec&dn=Tears+of+Steel&tr=wss%3A%2F%2Ftracker.btorrent.xyz&tr=wss%3A%2F%2Ftracker.openwebtorrent.com&tr=wss%3A%2F%2Ftracker.webtorrent.dev"
+    },
+    {
+      "infohash": "c9e15763f722f23e98a29decdfae341b98d53056",
+      "name": "Cosmos Laundromat (First Cycle)",
+      "description": "Blender Foundation's surreal open movie pilot. Often has fewer browser WebRTC seeders.",
+      "size": 220200960,
+      "files": [
+        { "name": "Cosmos Laundromat.mp4", "path": "Cosmos Laundromat/Cosmos Laundromat.mp4", "size": 220200960 }
+      ],
+      "category": "video",
+      "license": "CC-BY 4.0",
+      "visibility": "public",
+      "source": "catalog",
+      "createdAt": "2026-12-19T11:05:00Z",
+      "trackers": [
+        "wss://tracker.openwebtorrent.com",
+        "wss://tracker.btorrent.xyz",
+        "wss://tracker.webtorrent.dev"
+      ],
+      "magnetURI": "magnet:?xt=urn:btih:c9e15763f722f23e98a29decdfae341b98d53056&dn=Cosmos+Laundromat&tr=wss%3A%2F%2Ftracker.btorrent.xyz&tr=wss%3A%2F%2Ftracker.openwebtorrent.com&tr=wss%3A%2F%2Ftracker.webtorrent.dev"
+    },
+    {
+      "infohash": "a88fda5954e89178c372716a6a78b8180ed4dad3",
+      "name": "The WIRED CD: Rip. Sample. Mash. Share.",
+      "description": "Creative Commons music compilation album released by WIRED Magazine.",
+      "size": 67213721,
+      "files": [
+        { "name": "WIRED_CD_Compilation", "path": "The WIRED CD/", "size": 67213721 }
+      ],
+      "category": "audio",
+      "license": "CC-BY-NC",
+      "visibility": "public",
+      "source": "catalog",
+      "createdAt": "2026-12-15T07:50:00Z",
+      "trackers": [
+        "wss://tracker.openwebtorrent.com",
+        "wss://tracker.btorrent.xyz",
+        "wss://tracker.webtorrent.dev"
+      ],
+      "magnetURI": "magnet:?xt=urn:btih:a88fda5954e89178c372716a6a78b8180ed4dad3&dn=The+WIRED+CD&tr=wss%3A%2F%2Ftracker.btorrent.xyz&tr=wss%3A%2F%2Ftracker.openwebtorrent.com&tr=wss%3A%2F%2Ftracker.webtorrent.dev"
+    }
+  ]
+}

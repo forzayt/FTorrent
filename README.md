@@ -1,2 +1,55 @@
 # FTorrent
-Share freely. Seed together. A community-powered, browser-based P2P file-sharing network.
+
+**Share freely. Seed together.** A dark-themed, zero-backend P2P and torrent-based file-sharing platform built with **Next.js**, **TypeScript**, **Tailwind CSS**, **WebTorrent**, and **WebRTC**.
+
+## Key Features
+
+- **Zero-Copy Local Seeding (Desktop Chrome/Edge):** Uses the File System Access API (`showDirectoryPicker` / `showOpenFilePicker`) to hash and seed directly from your original local files. Only `FileSystemHandle` references (never file bytes) are saved in IndexedDB so you can re-grant read permission and resume seeding after reloads.
+- **Public & Private Sharing Modes:**
+  - **Public:** Checked against the community GitHub `blacklist.json` before listing in the feed (newest first), with an exportable JSON snippet for global `catalog.json` PRs.
+  - **Private:** Unlisted — never added to the public feed. Generates a self-contained share link encoding metadata inside the `#ft=...` URL hash fragment (never sent in HTTP request paths).
+- **Live WebSocket Tracker Scraping:** Queries WebRTC-compatible `wss://` trackers directly from the browser for real seed/leech counts (`—` when unreachable — no fabricated metrics).
+- **Contribute Seeds:** One-click flow on low-seed torrents that fetches missing pieces over WebRTC and automatically seeds them while the tab remains open.
+- **Community `blacklist.json` Moderation:** Fetches `blacklist.json` from GitHub with configurable custom URL, offline fallback, and an interactive inspector/tester on `/about#blacklist`.
+- **Static Export (`output: 'export'`):** No custom backend or database required. Deployable to GitHub Pages, Cloudflare Pages, Netlify, or Vercel.
+
+## Project Structure
+
+```text
+├── blacklist.json              # Community infohash blocklist (mirrored to public/)
+├── catalog.json                # Starter CC/public-domain catalog (mirrored to public/)
+├── scripts/
+│   └── copy-webtorrent.mjs     # Copies browser ESM bundle to public/vendor/
+└── src/
+    ├── app/
+    │   ├── page.tsx            # Community feed (search, filter tabs, sort, low-seed)
+    │   ├── share/page.tsx      # Folder/file picker, Public/Private flow, blacklist gate
+    │   ├── torrent/page.tsx    # Torrent details (?ih=, ?m=, or private #ft= hash)
+    │   ├── transfers/page.tsx  # Live progress, bitfields, handle resume, private history
+    │   └── about/page.tsx      # Browser API diagnostics, limitations, blacklist inspector
+    ├── components/             # Navbar, Footer, TorrentCard, PieceBar, StatusBadge, Toasts
+    ├── lib/                    # WebTorrent engine, tracker scrape, blacklist, FS Access, IDB
+    └── types/                  # Domain & WebTorrent TypeScript definitions
+```
+
+## Getting Started
+
+```bash
+npm install
+npm run dev
+```
+
+Build a static production export (`out/`):
+
+```bash
+npm run build
+```
+
+> `npm install` runs `scripts/copy-webtorrent.mjs` via `postinstall` to copy `webtorrent/dist/webtorrent.min.js` into `public/vendor/webtorrent.min.js` so Next.js never hits Node polyfill errors.
+
+## Known Browser & P2P Limitations
+
+- **WebRTC-only swarms:** Browsers cannot open raw TCP/UDP sockets; peers must be WebRTC-capable (`wss://` trackers).
+- **Tab-lifetime seeding:** Closing or suspending the tab stops active seeding until reopened and re-authorized.
+- **In-memory downloads:** Downloaded pieces remain in memory until exported via **Save** / **Save All to Folder**.
+- **No central backend:** Public torrents you create appear immediately in your local community feed and are shareable by link/magnet; global listing uses pull requests to `catalog.json`.

@@ -1,0 +1,19 @@
+{
+  "version": "1.0.0",
+  "updatedAt": "2026-12-30T00:00:00Z",
+  "description": "Community-maintained FTorrent infohash blocklist. Pull requests to this file govern public listing moderation across all FTorrent static deployments.",
+  "entries": [
+    {
+      "infohash": "000000000000000000000000000000000000dead",
+      "reason": "Test fixture: simulated malware signature blocked for UI verification.",
+      "category": "malware",
+      "addedAt": "2026-12-01T00:00:00Z"
+    },
+    {
+      "infohash": "111111111111111111111111111111111111beef",
+      "reason": "Test fixture: simulated DMCA/copyright takedown entry for blacklist gate testing.",
+      "category": "copyright",
+      "addedAt": "2026-12-10T00:00:00Z"
+    }
+  ]
+}

@@ -1,0 +1,481 @@
+'use client';
+
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import type {
+  ActiveTransferSnapshot,
+  BlacklistEntry,
+  BlacklistSnapshot,
+  SavedHandleRecord,
+  SwarmStats,
+  TorrentEntry,
+} from '@/types/torrent';
+import {
+  DEFAULT_WSS_TRACKERS,
+  LOW_SEED_THRESHOLD,
+} from '@/lib/constants';
+import {
+  checkInfohashBlacklist,
+  fetchBlacklist,
+  getConfiguredBlacklistUrl,
+  readCachedBlacklist,
+  setConfiguredBlacklistUrl,
+} from '@/lib/blacklist';
+import { isFsAccessSupported, isWebRTCSupported, verifyHandlePermission, readDirectoryFiles } from '@/lib/fs-access';
+import {
+  deleteLocalHandles,
+  deleteLocalPublicEntry,
+  deletePrivateHistoryEntry,
+  fetchCommunityCatalog,
+  getAllLocalHandles,
+  getLocalPublicEntries,
+  getPrivateHistoryEntries,
+  saveLocalHandles,
+  savePrivateHistoryEntry,
+  savePublicEntry,
+} from '@/lib/storage';
+import { scrapeSwarmStats } from '@/lib/tracker-scrape';
+import {
+  pauseOrResumeTransfer,
+  removeTransfer,
+  seedLocalFiles,
+  startDownloadOrContribute,
+  subscribeTransfers,
+} from '@/lib/webtorrent-client';
+
+export interface ToastItem {
+  id: string;
+  message: string;
+  tone: 'success' | 'info' | 'warn' | 'error';
+}
+
+interface AppContextValue {
+  // Catalog & feeds
+  entries: TorrentEntry[];
+  catalogSource: 'github' | 'fallback' | 'loading';
+  catalogUrl: string;
+  privateHistory: TorrentEntry[];
+  localHandles: SavedHandleRecord[];
+  isLoadingFeed: boolean;
+  refreshFeed: () => Promise<void>;
+  publishPublicEntry: (entry: TorrentEntry) => Promise<{ ok: true } | { ok: false; blockedBy: BlacklistEntry }>;
+  recordPrivateEntry: (entry: TorrentEntry) => Promise<void>;
+  removeLocalEntry: (infohash: string) => Promise<void>;
+  removePrivateEntry: (infohash: string) => Promise<void>;
+  persistHandleRecord: (record: SavedHandleRecord) => Promise<void>;
+  forgetHandleRecord: (infohash: string) => Promise<void>;
+  resumeSeedingFromHandle: (record: SavedHandleRecord) => Promise<boolean>;
+
+  // Blacklist
+  blacklist: BlacklistSnapshot | null;
+  blacklistLoading: boolean;
+  blacklistUrl: string;
+  refreshBlacklist: (overrideUrl?: string) => Promise<BlacklistSnapshot>;
+  updateBlacklistUrl: (url: string) => Promise<BlacklistSnapshot>;
+  checkBlacklist: (infohash: string) => BlacklistEntry | null;
+
+  // Swarm stats (live tracker scrape)
+  swarmMap: Record<string, SwarmStats>;
+  isScraping: boolean;
+  scrapeHashes: (hashes: string[], trackers?: string[]) => Promise<void>;
+
+  // Active WebTorrent transfers
+  transfers: ActiveTransferSnapshot[];
+  startDownload: (entry: { magnetURI: string; infohash: string; name?: string; trackers?: string[] }) => Promise<void>;
+  contributeSeeds: (entry: { magnetURI: string; infohash: string; name?: string; trackers?: string[] }) => Promise<void>;
+  togglePauseTransfer: (infohash: string) => void;
+  stopTransfer: (infohash: string) => Promise<void>;
+
+  // Capabilities
+  caps: {
+    fsAccess: boolean;
+    webrtc: boolean;
+    ready: boolean;
+  };
+  lowSeedThreshold: number;
+
+  // Toasts
+  toasts: ToastItem[];
+  pushToast: (message: string, tone?: ToastItem['tone']) => void;
+  dismissToast: (id: string) => void;
+}
+
+const AppContext = createContext<AppContextValue | null>(null);
+
+export function AppProvider({ children }: { children: React.ReactNode }) {
+  const [catalogEntries, setCatalogEntries] = useState<TorrentEntry[]>([]);
+  const [localEntries, setLocalEntries] = useState<TorrentEntry[]>([]);
+  const [privateHistory, setPrivateHistory] = useState<TorrentEntry[]>([]);
+  const [localHandles, setLocalHandles] = useState<SavedHandleRecord[]>([]);
+  const [catalogSource, setCatalogSource] = useState<'github' | 'fallback' | 'loading'>('loading');
+  const [catalogUrl, setCatalogUrl] = useState('');
+  const [isLoadingFeed, setIsLoadingFeed] = useState(true);
+
+  const [blacklist, setBlacklist] = useState<BlacklistSnapshot | null>(null);
+  const [blacklistLoading, setBlacklistLoading] = useState(true);
+  const [blacklistUrl, setBlacklistUrl] = useState('');
+
+  const [swarmMap, setSwarmMap] = useState<Record<string, SwarmStats>>({});
+  const [isScraping, setIsScraping] = useState(false);
+
+  const [transfers, setTransfers] = useState<ActiveTransferSnapshot[]>([]);
+  const [toasts, setToasts] = useState<ToastItem[]>([]);
+  const [caps, setCaps] = useState({ fsAccess: false, webrtc: true, ready: false });
+
+  const scrapedOnceRef = useRef(false);
+
+  const pushToast = useCallback((message: string, tone: ToastItem['tone'] = 'info') => {
+    const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    setToasts((prev) => [...prev.slice(-3), { id, message, tone }]);
+    setTimeout(() => {
+      setToasts((prev) => prev.filter((t) => t.id !== id));
+    }, 4200);
+  }, []);
+
+  const dismissToast = useCallback((id: string) => {
+    setToasts((prev) => prev.filter((t) => t.id !== id));
+  }, []);
+
+  const refreshBlacklist = useCallback(async (overrideUrl?: string) => {
+    setBlacklistLoading(true);
+    const snap = await fetchBlacklist({ forceRefresh: true, url: overrideUrl });
+    setBlacklist(snap);
+    setBlacklistLoading(false);
+    return snap;
+  }, []);
+
+  const updateBlacklistUrl = useCallback(
+    async (url: string) => {
+      setConfiguredBlacklistUrl(url);
+      setBlacklistUrl(getConfiguredBlacklistUrl());
+      const snap = await refreshBlacklist(url);
+      pushToast(
+        snap.mode === 'error'
+          ? 'Could not reach custom blacklist URL'
+          : `Blacklist updated (${snap.document.entries.length} entries)`,
+        snap.mode === 'error' ? 'warn' : 'success'
+      );
+      return snap;
+    },
+    [pushToast, refreshBlacklist]
+  );
+
+  const scrapeHashes = useCallback(async (hashes: string[], trackers?: string[]) => {
+    const clean = Array.from(new Set(hashes.map((h) => h.trim().toLowerCase()).filter(Boolean)));
+    if (clean.length === 0) return;
+
+    setIsScraping(true);
+    setSwarmMap((prev) => {
+      const next = { ...prev };
+      for (const h of clean) {
+        next[h] = prev[h]
+          ? { ...prev[h], status: 'scraping' }
+          : {
+              infohash: h,
+              status: 'scraping',
+              seeders: null,
+              leechers: null,
+              downloaded: null,
+              trackers: [],
+            };
+      }
+      return next;
+    });
+
+    try {
+      const scraped = await scrapeSwarmStats(
+        clean,
+        trackers && trackers.length > 0 ? trackers : DEFAULT_WSS_TRACKERS
+      );
+      setSwarmMap((prev) => ({ ...prev, ...scraped }));
+    } finally {
+      setIsScraping(false);
+    }
+  }, []);
+
+  const refreshFeed = useCallback(async () => {
+    setIsLoadingFeed(true);
+    try {
+      const [remoteCatalog, locals, privs, handles] = await Promise.all([
+        fetchCommunityCatalog(),
+        getLocalPublicEntries(),
+        getPrivateHistoryEntries(),
+        getAllLocalHandles(),
+      ]);
+      setCatalogEntries(remoteCatalog.entries);
+      setCatalogSource(remoteCatalog.source);
+      setCatalogUrl(remoteCatalog.sourceUrl);
+      setLocalEntries(locals);
+      setPrivateHistory(privs.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)));
+      setLocalHandles(handles.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)));
+
+      const allHashes = [
+        ...remoteCatalog.entries.map((e) => e.infohash),
+        ...locals.map((e) => e.infohash),
+      ];
+      if (allHashes.length > 0) {
+        void scrapeHashes(allHashes);
+      }
+    } finally {
+      setIsLoadingFeed(false);
+    }
+  }, [scrapeHashes]);
+
+  useEffect(() => {
+    setCaps({
+      fsAccess: isFsAccessSupported(),
+      webrtc: isWebRTCSupported(),
+      ready: true,
+    });
+    setBlacklistUrl(getConfiguredBlacklistUrl());
+
+    const cached = readCachedBlacklist();
+    if (cached) setBlacklist(cached);
+
+    const unsub = subscribeTransfers(setTransfers);
+    void refreshBlacklist();
+
+    if (!scrapedOnceRef.current) {
+      scrapedOnceRef.current = true;
+      void refreshFeed();
+    }
+
+    return () => {
+      unsub();
+    };
+  }, [refreshBlacklist, refreshFeed]);
+
+  // Merge catalog + local public entries (deduplicated by infohash, local overrides catalog, newest first)
+  const entries = useMemo(() => {
+    const handleSet = new Set(localHandles.map((h) => h.infohash.toLowerCase()));
+    const map = new Map<string, TorrentEntry>();
+    for (const item of catalogEntries) {
+      const ih = item.infohash.toLowerCase();
+      map.set(ih, { ...item, infohash: ih, hasLocalHandles: handleSet.has(ih) });
+    }
+    for (const item of localEntries) {
+      const ih = item.infohash.toLowerCase();
+      map.set(ih, { ...item, infohash: ih, hasLocalHandles: handleSet.has(ih) });
+    }
+    return Array.from(map.values())
+      .filter((item) => item.visibility === 'public')
+      .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+  }, [catalogEntries, localEntries, localHandles]);
+
+  const checkBlacklist = useCallback(
+    (infohash: string) => checkInfohashBlacklist(infohash, blacklist),
+    [blacklist]
+  );
+
+  const publishPublicEntry = useCallback(
+    async (entry: TorrentEntry) => {
+      const latestBlacklist = blacklist || (await refreshBlacklist());
+      const hit = checkInfohashBlacklist(entry.infohash, latestBlacklist);
+      if (hit) {
+        pushToast(`Blocked from public feed: ${hit.category}`, 'error');
+        return { ok: false as const, blockedBy: hit };
+      }
+      await savePublicEntry(entry);
+      const locals = await getLocalPublicEntries();
+      setLocalEntries(locals);
+      pushToast(`Published "${entry.name}" to your community feed`, 'success');
+      return { ok: true as const };
+    },
+    [blacklist, pushToast, refreshBlacklist]
+  );
+
+  const recordPrivateEntry = useCallback(async (entry: TorrentEntry) => {
+    await savePrivateHistoryEntry(entry);
+    const privs = await getPrivateHistoryEntries();
+    setPrivateHistory(privs.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)));
+  }, []);
+
+  const removeLocalEntry = useCallback(
+    async (infohash: string) => {
+      await deleteLocalPublicEntry(infohash);
+      const locals = await getLocalPublicEntries();
+      setLocalEntries(locals);
+      pushToast('Removed local entry from feed', 'info');
+    },
+    [pushToast]
+  );
+
+  const removePrivateEntry = useCallback(
+    async (infohash: string) => {
+      await deletePrivateHistoryEntry(infohash);
+      const privs = await getPrivateHistoryEntries();
+      setPrivateHistory(privs.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)));
+      pushToast('Removed private share record', 'info');
+    },
+    [pushToast]
+  );
+
+  const persistHandleRecord = useCallback(async (record: SavedHandleRecord) => {
+    await saveLocalHandles(record);
+    const handles = await getAllLocalHandles();
+    setLocalHandles(handles.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)));
+  }, []);
+
+  const forgetHandleRecord = useCallback(
+    async (infohash: string) => {
+      await deleteLocalHandles(infohash);
+      const handles = await getAllLocalHandles();
+      setLocalHandles(handles.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)));
+      pushToast('Cleared saved local file handle reference', 'info');
+    },
+    [pushToast]
+  );
+
+  const resumeSeedingFromHandle = useCallback(
+    async (record: SavedHandleRecord) => {
+      try {
+        const files: File[] = [];
+        if (record.kind === 'directory' && record.directoryHandle) {
+          const ok = await verifyHandlePermission(record.directoryHandle, 'read');
+          if (!ok) {
+            pushToast('Permission denied for local folder', 'warn');
+            return false;
+          }
+          const read = await readDirectoryFiles(record.directoryHandle, record.directoryHandle.name);
+          files.push(...read.files);
+        } else if (record.fileHandles && record.fileHandles.length > 0) {
+          for (const fh of record.fileHandles) {
+            const ok = await verifyHandlePermission(fh, 'read');
+            if (!ok) {
+              pushToast('Permission denied for one or more local files', 'warn');
+              return false;
+            }
+            files.push(await fh.getFile());
+          }
+        }
+
+        if (files.length === 0) {
+          pushToast('No readable files found at the saved handle', 'error');
+          return false;
+        }
+
+        pushToast(`Re-hashing & seeding "${record.name}" from disk…`, 'info');
+        await seedLocalFiles({
+          files,
+          name: record.name,
+          isPrivate: record.visibility === 'private',
+        });
+        pushToast(`Seeding "${record.name}" directly from original files`, 'success');
+        return true;
+      } catch (err) {
+        pushToast(
+          err instanceof Error ? err.message : 'Failed to resume seeding from local handle',
+          'error'
+        );
+        return false;
+      }
+    },
+    [pushToast]
+  );
+
+  const startDownload = useCallback(
+    async (entry: { magnetURI: string; infohash: string; name?: string; trackers?: string[] }) => {
+      if (!caps.webrtc) {
+        pushToast('WebRTC is unavailable in this browser', 'error');
+        return;
+      }
+      try {
+        pushToast(`Joining WebRTC swarm for ${entry.name || entry.infohash.slice(0, 8)}…`, 'info');
+        await startDownloadOrContribute({
+          magnetURI: entry.magnetURI,
+          infohash: entry.infohash,
+          trackers: entry.trackers,
+          intent: 'download',
+        });
+        pushToast('Connected to WebTorrent engine — waiting for WebRTC peers', 'success');
+      } catch (err) {
+        pushToast(err instanceof Error ? err.message : 'Download failed to start', 'error');
+      }
+    },
+    [caps.webrtc, pushToast]
+  );
+
+  const contributeSeeds = useCallback(
+    async (entry: { magnetURI: string; infohash: string; name?: string; trackers?: string[] }) => {
+      const hit = checkInfohashBlacklist(entry.infohash, blacklist);
+      if (hit) {
+        pushToast(`Cannot seed blacklisted torrent (${hit.category})`, 'error');
+        return;
+      }
+      if (!caps.webrtc) {
+        pushToast('WebRTC is unavailable in this browser', 'error');
+        return;
+      }
+      try {
+        pushToast(`Contributing seeds for ${entry.name || entry.infohash.slice(0, 8)}…`, 'info');
+        await startDownloadOrContribute({
+          magnetURI: entry.magnetURI,
+          infohash: entry.infohash,
+          trackers: entry.trackers,
+          intent: 'contribute',
+        });
+        pushToast('Swarm joined — missing pieces will auto-seed once fetched', 'success');
+      } catch (err) {
+        pushToast(err instanceof Error ? err.message : 'Contribute Seeds failed to start', 'error');
+      }
+    },
+    [blacklist, caps.webrtc, pushToast]
+  );
+
+  const togglePauseTransfer = useCallback((infohash: string) => {
+    pauseOrResumeTransfer(infohash);
+  }, []);
+
+  const stopTransfer = useCallback(
+    async (infohash: string) => {
+      await removeTransfer(infohash);
+      pushToast('Stopped transfer and released in-memory pieces', 'info');
+    },
+    [pushToast]
+  );
+
+  const value: AppContextValue = {
+    entries,
+    catalogSource,
+    catalogUrl,
+    privateHistory,
+    localHandles,
+    isLoadingFeed,
+    refreshFeed,
+    publishPublicEntry,
+    recordPrivateEntry,
+    removeLocalEntry,
+    removePrivateEntry,
+    persistHandleRecord,
+    forgetHandleRecord,
+    resumeSeedingFromHandle,
+    blacklist,
+    blacklistLoading,
+    blacklistUrl,
+    refreshBlacklist,
+    updateBlacklistUrl,
+    checkBlacklist,
+    swarmMap,
+    isScraping,
+    scrapeHashes,
+    transfers,
+    startDownload,
+    contributeSeeds,
+    togglePauseTransfer,
+    stopTransfer,
+    caps,
+    lowSeedThreshold: LOW_SEED_THRESHOLD,
+    toasts,
+    pushToast,
+    dismissToast,
+  };
+
+  return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
+}
+
+export function useApp(): AppContextValue {
+  const ctx = useContext(AppContext);
+  if (!ctx) {
+    throw new Error('useApp must be used inside AppProvider');
+  }
+  return ctx;
+}
