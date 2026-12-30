@@ -19,7 +19,6 @@ import {
   Network,
   Pause,
   Play,
-  Plus,
   Radio,
   Search,
   Settings,
@@ -229,7 +228,8 @@ export default function ConsolePage() {
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
         {/* Left sidebar nav — sticky on desktop */}
-        <aside className="space-y-3 lg:sticky lg:top-20 lg:col-span-3 lg:max-h-[calc(100vh-6rem)] lg:self-start lg:overflow-y-auto">
+        <aside className="lg:col-span-3">
+          <div className="space-y-3 lg:sticky lg:top-16">
           <div className="ref-card-static overflow-hidden">
             <div className="flex items-center justify-between border-b-[1.5px] border-[var(--ink)] bg-[var(--ink)] px-3 py-2 text-white">
               <span className="inline-flex items-center gap-1.5 font-mono text-[10px] font-bold tracking-wider">
@@ -274,45 +274,6 @@ export default function ConsolePage() {
                 );
               })}
             </nav>
-          </div>
-
-          {/* Quick actions */}
-          <div className="ref-card-static space-y-2 p-3">
-            <div className="font-mono text-[10px] font-bold uppercase tracking-wider text-[var(--ink-muted)]">
-              Quick Actions
-            </div>
-            <Link
-              href="/swarm"
-              className="ref-btn-yellow flex w-full items-center gap-2 px-2.5 py-1.5 font-mono text-[11px] font-bold"
-            >
-              <Radio className="h-3.5 w-3.5" />
-              <span>Explore Swarm</span>
-            </Link>
-            <button
-              type="button"
-              className="ref-btn-dark flex w-full items-center gap-2 px-2.5 py-1.5 font-mono text-[11px] font-bold"
-            >
-              <Plus className="h-3.5 w-3.5" />
-              <span>Add New Transfer</span>
-            </button>
-            <button
-              type="button"
-              onClick={() =>
-                void (saveLocation && !saveLocationGranted
-                  ? regrantSaveLocation()
-                  : chooseSaveLocation())
-              }
-              className="ref-btn-light flex w-full items-center gap-2 px-2.5 py-1.5 font-mono text-[11px] font-bold"
-            >
-              <FolderOpen className="h-3.5 w-3.5" />
-              <span>
-                {saveLocation
-                  ? saveLocationGranted
-                    ? 'Change Local Folder'
-                    : 'Re-grant Folder Access'
-                  : 'Choose Local Folder'}
-              </span>
-            </button>
           </div>
 
           {/* Local save/seed location card */}
@@ -394,6 +355,7 @@ export default function ConsolePage() {
                 <span className="text-[#ffe478]">3 / 4 ONLINE</span>
               </div>
             </div>
+          </div>
           </div>
         </aside>
 
