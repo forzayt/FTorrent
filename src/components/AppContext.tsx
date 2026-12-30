@@ -254,6 +254,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (cachedNetwork.length > 0) {
         setNetworkEntries((prev) => mergeEntriesByHash(prev, cachedNetwork));
       }
+      // Ask connected peers for their latest feed snapshot immediately.
+      gossipRef.current?.requestSync();
 
       const allHashes = Array.from(
         new Set([
@@ -471,7 +473,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     let client: GossipClient | null = null;
 
     const boot = async () => {
-      const cached = await getNetworkEntries();
+      const [cached, localPublic] = await Promise.all([
+        getNetworkEntries(),
+        getLocalPublicEntries(),
+      ]);
       if (cancelled) return;
 
       if (cached.length > 0) {
@@ -479,7 +484,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }
 
       client = createGossipClient({
-        initialEntries: cached,
+        // Include our own public entries so they are re-announced to peers after a reload.
+        initialEntries: mergeEntriesByHash(cached, localPublic),
         acceptEntry: (entry) =>
           !checkInfohashBlacklist(entry.infohash, blacklistRef.current),
         onEntries: (fresh) => {

@@ -19,6 +19,7 @@ const PROTOCOL_TAG = 'ftorrent-gossip-v1';
 const MAX_SNAPSHOT_ENTRIES = 80;
 const OFFERS_PER_ANNOUNCE = 3;
 const ANNOUNCE_INTERVAL_MS = 15_000;
+const FEED_PULL_INTERVAL_MS = 8_000;
 const TRACKER_RECONNECT_MS = 15_000;
 const ICE_GATHER_TIMEOUT_MS = 3_500;
 const PENDING_OFFER_TIMEOUT_MS = 45_000;
@@ -46,7 +47,8 @@ const RTC_CONFIG: RTCConfiguration = {
 
 type GossipMessage =
   | { t: typeof PROTOCOL_TAG; k: 'sync'; entries: TorrentEntry[] }
-  | { t: typeof PROTOCOL_TAG; k: 'entry'; entry: TorrentEntry };
+  | { t: typeof PROTOCOL_TAG; k: 'entry'; entry: TorrentEntry }
+  | { t: typeof PROTOCOL_TAG; k: 'pull' };
 
 interface TrackerSignalMessage {
   action?: string;
@@ -87,6 +89,7 @@ export interface GossipClient {
   start: () => void;
   stop: () => void;
   publish: (entry: TorrentEntry) => void;
+  requestSync: () => void;
   getPeerCount: () => number;
 }
 
@@ -207,6 +210,7 @@ export function createGossipClient(options: GossipClientOptions): GossipClient {
   const entries = new Map<string, TorrentEntry>();
   const sockets = new Map<string, WebSocket>();
   const announceTimers = new Map<string, ReturnType<typeof setInterval>>();
+  let feedPullTimer: ReturnType<typeof setInterval> | null = null;
   const reconnectTimers = new Set<ReturnType<typeof setTimeout>>();
   const peers = new Map<string, PeerLink>();
   const onlineTrackers = new Set<string>();
@@ -304,6 +308,12 @@ export function createGossipClient(options: GossipClientOptions): GossipClient {
     return safe;
   };
 
+  const requestSync = () => {
+    for (const link of peers.values()) {
+      sendJSON(link, { t: PROTOCOL_TAG, k: 'pull' });
+    }
+  };
+
   const handleGossipData = (link: PeerLink, raw: unknown) => {
     if (typeof raw !== 'string' || raw.length > MAX_MESSAGE_CHARS) return;
     let msg: unknown;
@@ -315,6 +325,11 @@ export function createGossipClient(options: GossipClientOptions): GossipClient {
     if (!msg || typeof msg !== 'object') return;
     const m = msg as { t?: unknown; k?: unknown; entries?: unknown; entry?: unknown };
     if (m.t !== PROTOCOL_TAG) return;
+
+    if (m.k === 'pull') {
+      sendSnapshot(link);
+      return;
+    }
 
     const fresh: TorrentEntry[] = [];
 
@@ -664,11 +679,20 @@ export function createGossipClient(options: GossipClientOptions): GossipClient {
         return;
       }
       for (const trackerUrl of trackers) connectTracker(trackerUrl);
+      if (feedPullTimer) clearInterval(feedPullTimer);
+      feedPullTimer = setInterval(() => {
+        if (stopped) return;
+        requestSync();
+      }, FEED_PULL_INTERVAL_MS);
     },
 
     stop() {
       stopped = true;
       started = false;
+      if (feedPullTimer) {
+        clearInterval(feedPullTimer);
+        feedPullTimer = null;
+      }
       for (const timer of reconnectTimers) clearTimeout(timer);
       reconnectTimers.clear();
       for (const [url, timer] of announceTimers.entries()) {
@@ -709,6 +733,8 @@ export function createGossipClient(options: GossipClientOptions): GossipClient {
       entries.set(safe.infohash, safe);
       broadcast({ t: PROTOCOL_TAG, k: 'entry', entry: safe });
     },
+
+    requestSync,
 
     getPeerCount,
   };

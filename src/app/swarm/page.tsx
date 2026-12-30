@@ -115,19 +115,26 @@ export default function SwarmPage() {
           </h1>
           <p className="mt-1 font-mono text-[11px] text-[var(--ink-muted)]">
             {networkPeers > 0
-              ? `${networkPeers} FTorrent peer${networkPeers === 1 ? '' : 's'} online · live P2P sync`
-              : 'Live P2P mesh — waiting for other FTorrent tabs to sync…'}
+              ? `${networkPeers} FTorrent peer${networkPeers === 1 ? '' : 's'} online · live P2P push · auto-sync every 8s`
+              : 'Live P2P mesh — waiting for other FTorrent tabs to sync… (auto-sync every 8s)'}
           </p>
         </div>
 
         <button
           type="button"
-          onClick={() => void scrapeHashes(entries.map((e) => e.infohash))}
-          disabled={isScraping || entries.length === 0}
+          onClick={() => {
+            void refreshFeed();
+            if (entries.length > 0) {
+              void scrapeHashes(entries.map((e) => e.infohash));
+            }
+          }}
+          disabled={isScraping || isLoadingFeed}
           className="ref-btn-light inline-flex items-center gap-1.5 px-3 py-1.5 font-mono text-[11px] font-bold shadow-[2px_2px_0px_#171717] disabled:opacity-50"
         >
-          <RefreshCw className={`h-3.5 w-3.5 ${isScraping ? 'animate-spin' : ''}`} />
-          <span>{isScraping ? 'Scraping…' : 'Refresh Swarm'}</span>
+          <RefreshCw
+            className={`h-3.5 w-3.5 ${isScraping || isLoadingFeed ? 'animate-spin' : ''}`}
+          />
+          <span>{isScraping || isLoadingFeed ? 'Syncing…' : 'Refresh Swarm'}</span>
         </button>
       </div>
 
